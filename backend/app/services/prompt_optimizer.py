@@ -1,11 +1,11 @@
 from app.schemas.optimize_schema import OptimizeRequest, OptimizeResponse
-from app.services.llm_client import generate_mock_result
+from app.services.llm_client import generate_llm_result
 from app.services.task_classifier import classify_task
 
 
 def optimize_prompt(request: OptimizeRequest) -> OptimizeResponse:
     task_type = classify_task(request.raw_prompt, request.mode)
-    optimized_prompt, clarification = generate_mock_result(
+    optimized_prompt, clarification = generate_llm_result(
         request.raw_prompt,
         request.mode,
         task_type,
