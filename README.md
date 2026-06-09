@@ -8,7 +8,7 @@ PromptClarifier 是一个面向日常 AI 使用场景的需求澄清与提示词
 
 本项目适合用于 ChatGPT、Claude、豆包、Codex 等 AI 工具的提示词优化场景。
 
-当前版本是第一阶段本地 Web MVP：前端输入原始需求，调用后端 `POST /api/optimize`，后端先返回 Mock 优化结果，前端展示优化后提示词和需求澄清，并支持复制。
+当前版本进入第二阶段：前端输入原始需求，调用后端 `POST /api/optimize`，后端可通过 `.env` 接入 OpenAI-compatible 大模型服务，返回真实提示词优化结果和需求澄清；未配置模型时仍可使用 Mock 结果进行本地调试。
 
 ## 快速开始
 
@@ -17,6 +17,36 @@ PromptClarifier 是一个面向日常 AI 使用场景的需求澄清与提示词
 - Python 3.10+
 - Node.js 18+
 - npm
+
+### 0. 配置大模型
+
+复制项目根目录的 `.env.example` 为 `.env`，并填写实际模型参数：
+
+```powershell
+Copy-Item .env.example .env
+```
+
+核心配置：
+
+```text
+LLM_PROVIDER=deepseek
+LLM_BASE_URL=https://api.deepseek.com
+LLM_API_KEY=your_api_key
+LLM_MODEL=your_default_model
+LLM_PRO_MODEL=your_pro_model
+LLM_TEMPERATURE=0.3
+LLM_MAX_TOKENS=1500
+LLM_TIMEOUT=90
+ENABLE_PRO_MODEL_ROUTING=false
+PRO_MODEL_TASK_TYPES=structured_task,engineering_task
+```
+
+说明：
+
+- `LLM_PROVIDER=mock` 或缺少 `LLM_API_KEY` / `LLM_MODEL` 时，后端使用本地 Mock 结果。
+- 其他 `LLM_PROVIDER` 值会按 OpenAI-compatible `POST /chat/completions` 调用真实模型。
+- 真实模型已配置但调用失败时，接口返回 `502`，前端会展示错误，避免误把 Mock 回退当作真实接入成功。
+- `ENABLE_PRO_MODEL_ROUTING=true` 时，命中 `PRO_MODEL_TASK_TYPES` 的任务会使用 `LLM_PRO_MODEL`。
 
 ### 1. 一键启动（推荐开发）
 
@@ -161,7 +191,7 @@ npm run build
 |---|---|
 | 前端 | React + Vite |
 | 后端 | FastAPI |
-| 模型调用 | Mock 数据，后续再接入真实模型 |
+| 模型调用 | OpenAI-compatible Chat Completions，未配置时回退 Mock |
 | 配置管理 | `.env` |
 | 部署方式 | 本地运行，后续可 Docker 化 |
 
@@ -169,6 +199,7 @@ npm run build
 
 ```text
 prompt-clarifier/
+├── .env.example
 ├── backend/
 │   ├── app/
 │   │   ├── main.py
