@@ -10,6 +10,19 @@ router = APIRouter(prefix="/api", tags=["optimize"])
 
 @router.post("/optimize", response_model=OptimizeResponse)
 def optimize(request: OptimizeRequest):
+    """Optimize a raw user prompt through the service layer.
+
+    Args:
+        request: User input and selected optimization mode from the frontend.
+
+    Returns:
+        OptimizeResponse: Optimized prompt, clarification data, and copy-ready
+        full text for the UI.
+
+    Raises:
+        HTTPException: 400 when the input is empty; 502 when a configured model
+        provider fails so the frontend does not mistake the failure for success.
+    """
     if not request.raw_prompt.strip():
         raise HTTPException(status_code=400, detail="raw_prompt cannot be empty")
 

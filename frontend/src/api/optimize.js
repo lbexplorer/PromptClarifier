@@ -1,3 +1,11 @@
+/**
+ * Submit a prompt optimization request to the backend API.
+ *
+ * @param {{raw_prompt: string, mode: string}} payload - Raw prompt text and the
+ * selected optimization mode from the UI.
+ * @returns {Promise<object>} Parsed OptimizeResponse returned by /api/optimize.
+ * @throws {Error} Throws the backend error detail when the request fails.
+ */
 export async function optimizePrompt(payload) {
   const response = await fetch("/api/optimize", {
     method: "POST",

@@ -19,4 +19,13 @@ app.include_router(optimize_router)
 
 @app.get("/health")
 def health_check():
+    """Return a lightweight API health status.
+
+    Returns:
+        dict: A stable status payload used by local development checks.
+
+    Notes:
+        This endpoint intentionally avoids model or dependency checks so it can
+        verify that the FastAPI process itself is reachable.
+    """
     return {"status": "ok"}

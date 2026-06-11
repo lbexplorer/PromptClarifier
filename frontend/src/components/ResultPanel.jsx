@@ -1,5 +1,21 @@
 import CopyButton from "./CopyButton.jsx";
 
+/**
+ * Render optimization output and copy actions.
+ *
+ * @param {object} props - Component props.
+ * @param {object|null} props.result - OptimizeResponse from the backend, or
+ * null before the first successful request.
+ * @param {string} props.copiedLabel - Last copied button label for feedback.
+ * @param {(label: string) => void} props.onCopied - Callback passed to copy
+ * buttons.
+ * @returns {JSX.Element} Result panel with optimized prompt, clarification, and
+ * copy controls.
+ *
+ * @remarks
+ * The panel treats `result` as read-only display data. Copy buttons are disabled
+ * until a valid backend response exists.
+ */
 export default function ResultPanel({ result, copiedLabel, onCopied }) {
   const hasResult = Boolean(result);
 

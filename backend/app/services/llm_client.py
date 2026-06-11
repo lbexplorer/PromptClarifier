@@ -6,6 +6,7 @@ from urllib import error, request
 from dotenv import load_dotenv
 
 from app.schemas.optimize_schema import Clarification
+from app.services.prompt_templates import load_mode_prompt, load_system_prompt, load_task_enhancer
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -14,20 +15,53 @@ DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 
 class LLMClientError(Exception):
-    """真实模型调用失败时抛出，避免开发阶段误把 Mock 回退当作接入成功。"""
+    """Error raised when a configured LLM provider cannot return valid output.
+
+    Notes:
+        The API layer converts this exception into HTTP 502. This avoids hiding
+        real integration failures behind mock fallback behavior.
+    """
 
 
 def _load_env() -> None:
+    """Load model configuration from project-level and backend-level env files.
+
+    Notes:
+        The project root ``.env`` is loaded first for local development. A
+        backend-specific ``backend/.env`` can override or supplement it when the
+        backend is run independently.
+    """
     load_dotenv(PROJECT_ROOT / ".env")
     load_dotenv(BACKEND_DIR / ".env")
 
 
 def _env_value(name: str, default: str = "") -> str:
+    """Read a stripped environment value after loading local env files.
+
+    Args:
+        name: Environment variable name.
+        default: Value returned when the variable is absent.
+
+    Returns:
+        str: Stripped configuration value.
+    """
     _load_env()
     return os.getenv(name, default).strip()
 
 
 def _env_float(name: str, default: float) -> float:
+    """Read a numeric environment value as ``float``.
+
+    Args:
+        name: Environment variable name.
+        default: Fallback numeric value.
+
+    Returns:
+        float: Parsed configuration value.
+
+    Raises:
+        LLMClientError: If the configured value is not numeric.
+    """
     raw_value = _env_value(name, str(default))
     try:
         return float(raw_value)
@@ -36,6 +70,17 @@ def _env_float(name: str, default: float) -> float:
 
 
 def _env_int(name: str) -> int | None:
+    """Read an optional integer environment value.
+
+    Args:
+        name: Environment variable name.
+
+    Returns:
+        int | None: Parsed integer, or ``None`` when unset.
+
+    Raises:
+        LLMClientError: If the configured value is present but not an integer.
+    """
     raw_value = _env_value(name)
     if not raw_value:
         return None
@@ -47,7 +92,21 @@ def _env_int(name: str) -> int | None:
 
 
 def generate_mock_result(raw_prompt: str, mode: str, task_type: str) -> tuple[str, Clarification]:
-    """MVP 阶段使用 Mock 结果，后续在这里替换为真实模型调用。"""
+    """Generate a deterministic fallback optimization result.
+
+    Args:
+        raw_prompt: Original user requirement text.
+        mode: Canonical optimization mode.
+        task_type: Internal task type used to choose a mock response shape.
+
+    Returns:
+        tuple[str, Clarification]: Optimized prompt text and clarification data.
+
+    Notes:
+        Mock output is used only when the provider is explicitly ``mock`` or the
+        real model is not configured. Configured provider failures are surfaced
+        as errors instead of silently using this fallback.
+    """
     text = raw_prompt.strip()
 
     if mode == "structured" or task_type in {"structured_task", "engineering_task"}:
@@ -80,6 +139,21 @@ def generate_mock_result(raw_prompt: str, mode: str, task_type: str) -> tuple[st
 
 
 def generate_llm_result(raw_prompt: str, mode: str, task_type: str) -> tuple[str, Clarification]:
+    """Generate an optimized prompt through mock or real model execution.
+
+    Args:
+        raw_prompt: Original user requirement text.
+        mode: Canonical optimization mode used for prompt template selection.
+        task_type: Internal task type used for optional model routing.
+
+    Returns:
+        tuple[str, Clarification]: Optimized prompt text and validated
+        clarification fields.
+
+    Raises:
+        LLMClientError: If a configured provider returns an invalid response or
+        the HTTP request fails.
+    """
     provider = _env_value("LLM_PROVIDER", "mock").lower()
     api_key = _env_value("LLM_API_KEY")
     model = _select_model(task_type)
@@ -103,22 +177,73 @@ def generate_llm_result(raw_prompt: str, mode: str, task_type: str) -> tuple[str
     return optimized_prompt, clarification
 
 
+def build_messages(raw_prompt: str, mode: str, task_type: str) -> list[dict[str, str]]:
+    """Build OpenAI-compatible chat messages from prompt templates.
+
+    Args:
+        raw_prompt: Original user requirement text.
+        mode: Canonical or legacy optimization mode used for mode-template
+            routing.
+        task_type: Internal task type used to append optional enhancer
+            instructions.
+
+    Returns:
+        list[dict[str, str]]: Two chat messages: the global system prompt and a
+        user prompt composed from the selected mode prompt, optional task
+        enhancer, and a JSON context block.
+
+    Notes:
+        The real LLM path uses this function as the single message-building
+        entry point. ``generate_mock_result`` remains a deterministic fallback
+        and does not participate in prompt construction.
+    """
+    system_prompt = load_system_prompt().content
+    mode_prompt = load_mode_prompt(mode).content
+    task_enhancer = load_task_enhancer(task_type)
+    task_enhancer_content = task_enhancer.content if task_enhancer else "无额外任务增强模板。"
+    user_context = {
+        "mode": mode,
+        "task_type": task_type,
+        "original_prompt": raw_prompt.strip(),
+    }
+    user_content = (
+        "## Mode Prompt\n"
+        f"{mode_prompt}\n\n"
+        "## Task Enhancer\n"
+        f"{task_enhancer_content}\n\n"
+        "## User Context JSON\n"
+        "```json\n"
+        f"{json.dumps(user_context, ensure_ascii=False, indent=2)}\n"
+        "```"
+    )
+
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_content},
+    ]
+
+
 def _post_chat_completion(raw_prompt: str, mode: str, task_type: str) -> dict:
+    """Call an OpenAI-compatible chat completion endpoint and parse content.
+
+    Args:
+        raw_prompt: Original user requirement text.
+        mode: Canonical optimization mode.
+        task_type: Internal task type used for routing and prompt context.
+
+    Returns:
+        dict: Parsed JSON object from the assistant message content.
+
+    Raises:
+        LLMClientError: If the provider response is missing expected fields or
+        the assistant content is not valid JSON.
+    """
     base_url = _env_value("LLM_BASE_URL", DEFAULT_OPENAI_BASE_URL).rstrip("/")
     model = _select_model(task_type)
     endpoint = f"{base_url}/chat/completions"
     body = {
         "model": model,
-        "messages": [
-            {
-                "role": "system",
-                "content": _build_system_prompt(),
-            },
-            {
-                "role": "user",
-                "content": _build_user_prompt(raw_prompt, mode, task_type),
-            },
-        ],
+        "messages": build_messages(raw_prompt, mode, task_type),
         "temperature": _env_float("LLM_TEMPERATURE", 0.3),
         "response_format": {"type": "json_object"},
     }
@@ -136,6 +261,18 @@ def _post_chat_completion(raw_prompt: str, mode: str, task_type: str) -> dict:
 
 
 def _send_chat_completion_request(endpoint: str, body: dict) -> dict:
+    """Send the HTTP request to the configured chat completion endpoint.
+
+    Args:
+        endpoint: Full provider URL ending in ``/chat/completions``.
+        body: JSON-serializable OpenAI-compatible request body.
+
+    Returns:
+        dict: Decoded provider response JSON.
+
+    Raises:
+        LLMClientError: If the HTTP request fails or provider JSON is invalid.
+    """
     api_key = _env_value("LLM_API_KEY")
     timeout = _env_float("LLM_TIMEOUT", 30)
     encoded_body = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -165,6 +302,19 @@ def _send_chat_completion_request(endpoint: str, body: dict) -> dict:
 
 
 def _parse_json_content(content: str) -> dict:
+    """Parse assistant message content as JSON.
+
+    Args:
+        content: Raw assistant message content. It may be plain JSON or wrapped
+        in a markdown code fence.
+
+    Returns:
+        dict: Parsed model payload containing ``optimized_prompt`` and
+        ``clarification``.
+
+    Raises:
+        LLMClientError: If the content cannot be decoded as JSON.
+    """
     text = content.strip()
     if text.startswith("```"):
         lines = text.splitlines()
@@ -181,6 +331,18 @@ def _parse_json_content(content: str) -> dict:
 
 
 def _select_model(task_type: str) -> str:
+    """Choose the model for a request.
+
+    Args:
+        task_type: Internal task type resolved before model execution.
+
+    Returns:
+        str: Default model or pro model name from environment configuration.
+
+    Notes:
+        Pro-model routing is opt-in to avoid unexpected cost increases for
+        ordinary prompt optimization requests.
+    """
     default_model = _env_value("LLM_MODEL")
     pro_model = _env_value("LLM_PRO_MODEL")
     routing_enabled = _env_value("ENABLE_PRO_MODEL_ROUTING", "false").lower() == "true"
@@ -196,27 +358,3 @@ def _select_model(task_type: str) -> str:
 
     return default_model
 
-
-def _build_system_prompt() -> str:
-    return (
-        "你是一个提示词澄清与优化助手。你的任务是将用户的原始需求优化为更清晰、"
-        "可执行的提示词，并指出已经明确的信息和仍需补充的信息。"
-        "必须只返回 JSON，不要返回 Markdown。"
-    )
-
-
-def _build_user_prompt(raw_prompt: str, mode: str, task_type: str) -> str:
-    return (
-        "请基于以下信息生成优化结果。\n"
-        f"原始需求：{raw_prompt.strip()}\n"
-        f"优化模式：{mode}\n"
-        f"任务类型：{task_type}\n\n"
-        "返回 JSON 格式：\n"
-        "{\n"
-        '  "optimized_prompt": "优化后的提示词",\n'
-        '  "clarification": {\n'
-        '    "confirmed": ["已经明确的信息"],\n'
-        '    "missing": ["仍需用户补充的信息"]\n'
-        "  }\n"
-        "}"
-    )

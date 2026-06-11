@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import unittest
 from unittest.mock import patch
 
@@ -6,7 +8,9 @@ from fastapi import HTTPException
 
 from app.api.optimize import optimize
 from app.schemas.optimize_schema import OptimizeRequest
-from app.services.llm_client import LLMClientError, generate_llm_result, generate_mock_result
+from app.services.llm_client import LLMClientError, build_messages, generate_llm_result, generate_mock_result
+from app.services.mode_detector import ManualModeDetector
+from app.services.prompt_templates import load_prompt_template
 from app.services.prompt_optimizer import optimize_prompt
 from app.services.task_classifier import classify_task
 
@@ -32,13 +36,13 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertIn("【优化后提示词】", response.full_text)
         self.assertIn("【需求澄清】", response.full_text)
 
-    def test_structured_mode_overrides_auto_classification(self):
-        request = OptimizeRequest(raw_prompt="帮我写一段说明", mode="structured")
+    def test_professional_mode_keeps_prompt_mode_and_detects_task_type(self):
+        request = OptimizeRequest(raw_prompt="帮我写一段说明", mode="professional")
 
         response = optimize_prompt(request)
 
-        self.assertEqual(response.task_type, "structured_task")
-        self.assertIn("任务目标", response.optimized_prompt)
+        self.assertEqual(response.task_type, "simple_task")
+        self.assertTrue(response.optimized_prompt)
 
     def test_llm_client_uses_mock_when_provider_is_mock(self):
         optimized_prompt, clarification = generate_llm_result(
@@ -104,7 +108,7 @@ class PromptClarifierMvpTest(unittest.TestCase):
                         task_type="simple_task",
                     )
 
-    def test_llm_client_routes_structured_tasks_to_pro_model_when_enabled(self):
+    def test_llm_client_routes_professional_tasks_to_pro_model_when_enabled(self):
         payload = {
             "optimized_prompt": "结构化任务提示词",
             "clarification": {
@@ -133,7 +137,7 @@ class PromptClarifierMvpTest(unittest.TestCase):
 
                 generate_llm_result(
                     raw_prompt="帮我优化需求",
-                    mode="structured",
+                    mode="professional",
                     task_type="structured_task",
                 )
 
@@ -172,6 +176,154 @@ class PromptClarifierMvpTest(unittest.TestCase):
                 )
 
         self.assertIn("LLM_MAX_TOKENS", str(error_context.exception))
+
+    def test_manual_mode_detector_maps_codex_to_engineering_task(self):
+        resolved = ManualModeDetector().detect("帮我修复接口报错", "codex")
+
+        self.assertEqual(resolved.mode, "professional")
+        self.assertEqual(resolved.task_type, "engineering_task")
+
+    def test_manual_mode_detector_maps_legacy_document_to_professional_document_task(self):
+        resolved = ManualModeDetector().detect("根据模板处理 Word 文档", "document")
+
+        self.assertEqual(resolved.mode, "professional")
+        self.assertEqual(resolved.task_type, "document_task")
+
+    def test_manual_mode_detector_keeps_internal_document_task_detection(self):
+        resolved = ManualModeDetector().detect("根据模板处理 Word 文档", "auto")
+
+        self.assertEqual(resolved.mode, "auto")
+        self.assertEqual(resolved.task_type, "document_task")
+
+    def test_manual_mode_detector_maps_new_optimization_modes(self):
+        detector = ManualModeDetector()
+
+        self.assertEqual(detector.detect("日常优化", "basic").mode, "basic")
+        self.assertEqual(detector.detect("专业需求", "professional").mode, "professional")
+        self.assertEqual(detector.detect("复杂任务", "planning").mode, "planning")
+
+    def test_manual_mode_detector_preserves_task_type_for_selected_modes(self):
+        detector = ManualModeDetector()
+
+        professional = detector.detect("给代码函数和模块补充必要注释", "professional")
+        planning = detector.detect("根据 Word 模板整理文档并保持格式", "planning")
+
+        self.assertEqual(professional.mode, "professional")
+        self.assertEqual(professional.task_type, "engineering_task")
+        self.assertEqual(planning.mode, "planning")
+        self.assertEqual(planning.task_type, "document_task")
+
+    def test_auto_basic_and_legacy_concise_modes_use_basic_clarify_template(self):
+        auto_template = load_prompt_template("auto")
+        basic_template = load_prompt_template("basic")
+        concise_template = load_prompt_template("concise")
+
+        self.assertEqual(auto_template.name, "basic_clarify.md")
+        self.assertEqual(basic_template.name, "basic_clarify.md")
+        self.assertEqual(concise_template.name, "basic_clarify.md")
+        self.assertEqual(auto_template.content, concise_template.content)
+
+    def test_professional_structured_and_planning_modes_use_dedicated_templates(self):
+        professional_template = load_prompt_template("professional")
+        structured_template = load_prompt_template("structured")
+        planning_template = load_prompt_template("planning")
+
+        self.assertEqual(professional_template.name, "professional_rewrite.md")
+        self.assertEqual(structured_template.name, "professional_rewrite.md")
+        self.assertEqual(planning_template.name, "step_planning.md")
+
+    def test_unlisted_modes_do_not_use_legacy_mode_templates(self):
+        with self.assertLogs("app.services.prompt_templates", level="WARNING") as logs:
+            codex_template = load_prompt_template("codex")
+            document_template = load_prompt_template("document")
+
+        self.assertEqual(codex_template.name, "basic_clarify.md")
+        self.assertEqual(document_template.name, "basic_clarify.md")
+        messages = "\n".join(logs.output)
+        self.assertIn("Template codex_mode.md not found", messages)
+        self.assertIn("Template document_mode.md not found", messages)
+
+    def test_missing_template_logs_warning_and_error_before_fallback(self):
+        with self.assertLogs("app.services.prompt_templates", level="WARNING") as logs:
+            template = load_prompt_template("missing")
+
+        messages = "\n".join(logs.output)
+        self.assertEqual(template.name, "basic_clarify.md")
+        self.assertIn("Warning: Template missing_mode.md not found, falling back to basic_clarify.md", messages)
+        self.assertIn("Error: Template missing_mode.md is missing, using fallback basic_clarify.md", messages)
+
+    def test_build_messages_returns_system_and_user_roles(self):
+        messages = build_messages("帮我优化需求", "basic", "simple_task")
+
+        self.assertEqual([message["role"] for message in messages], ["system", "user"])
+        self.assertEqual(len(messages), 2)
+
+    def test_build_messages_loads_system_prompt(self):
+        messages = build_messages("帮我优化需求", "basic", "simple_task")
+
+        self.assertIn("需求澄清与提示词优化助手", messages[0]["content"])
+
+    def test_build_messages_includes_valid_user_context_json(self):
+        messages = build_messages("帮我优化需求", "professional", "structured_task")
+        user_content = messages[1]["content"]
+        match = re.search(r"```json\n(?P<context>.*?)\n```", user_content, re.S)
+
+        self.assertIsNotNone(match)
+        context = json.loads(match.group("context"))
+        self.assertEqual(context["mode"], "professional")
+        self.assertEqual(context["task_type"], "structured_task")
+        self.assertEqual(context["original_prompt"], "帮我优化需求")
+
+    def test_build_messages_appends_engineering_task_enhancer(self):
+        messages = build_messages("修复后端接口错误", "basic", "engineering_task")
+
+        self.assertIn("工程任务增强", messages[1]["content"])
+
+    def test_build_messages_combines_professional_prompt_and_engineering_enhancer(self):
+        messages = build_messages("给代码函数和模块补充必要注释", "professional", "engineering_task")
+        user_content = messages[1]["content"]
+
+        self.assertIn("当前优化方式是“专业改写”", user_content)
+        self.assertIn("工程任务增强", user_content)
+
+    def test_build_messages_appends_document_task_enhancer(self):
+        messages = build_messages("根据模板整理文档", "basic", "document_task")
+
+        self.assertIn("文档处理增强", messages[1]["content"])
+
+    def test_post_chat_completion_uses_template_built_messages(self):
+        payload = {
+            "optimized_prompt": "优化结果",
+            "clarification": {
+                "confirmed": ["目标"],
+                "missing": ["细节"],
+            },
+        }
+
+        with patch.dict(
+            "os.environ",
+            {
+                "LLM_PROVIDER": "openai",
+                "LLM_API_KEY": "test-key",
+                "LLM_BASE_URL": "https://example.test/v1",
+                "LLM_MODEL": "test-model",
+            },
+            clear=False,
+        ):
+            with patch("app.services.llm_client._send_chat_completion_request") as send_request:
+                send_request.return_value = {
+                    "choices": [{"message": {"content": json.dumps(payload, ensure_ascii=False)}}]
+                }
+
+                generate_llm_result(
+                    raw_prompt="帮我优化需求",
+                    mode="basic",
+                    task_type="simple_task",
+                )
+
+        request_body = send_request.call_args.args[1]
+        self.assertEqual([message["role"] for message in request_body["messages"]], ["system", "user"])
+        self.assertIn("User Context JSON", request_body["messages"][1]["content"])
 
 
 if __name__ == "__main__":

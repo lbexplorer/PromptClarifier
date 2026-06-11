@@ -64,7 +64,7 @@ textarea {
   gap: 8px;
 }
 
-.field span,
+.field > span,
 .output-block h3 {
   color: #344b48;
   font-size: 14px;
@@ -94,6 +94,103 @@ textarea {
 select {
   min-height: 42px;
   padding: 0 12px;
+}
+
+.mode-field {
+  position: relative;
+}
+
+.mode-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid #c5d1cd;
+  border-radius: 8px;
+  background: #fbfcfb;
+  color: #172026;
+  cursor: pointer;
+  padding: 0 12px;
+  text-align: left;
+}
+
+.mode-trigger[aria-expanded="true"],
+.mode-trigger:focus {
+  border-color: #24756f;
+  box-shadow: 0 0 0 3px rgba(36, 117, 111, 0.14);
+  outline: none;
+}
+
+.mode-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mode-trigger-icon {
+  color: #74837f;
+  font-size: 16px;
+}
+
+.mode-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  overflow: hidden;
+  border: 1px solid #d7dfdc;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 18px 36px rgba(23, 32, 38, 0.14);
+}
+
+.mode-option {
+  display: flex;
+  width: 100%;
+  min-height: 72px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  background: #ffffff;
+  color: #172026;
+  cursor: pointer;
+  padding: 12px 14px;
+  text-align: left;
+}
+
+.mode-option:hover,
+.mode-option:focus,
+.mode-option.is-selected {
+  background: #f0f3f2;
+  outline: none;
+}
+
+.mode-option-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mode-option-copy strong {
+  color: #344b48;
+  font-size: 15px;
+}
+
+.mode-option-copy small {
+  color: #74837f;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.mode-option-check {
+  flex: 0 0 auto;
+  color: #24756f;
+  font-size: 18px;
+  font-weight: 700;
 }
 
 textarea:focus,

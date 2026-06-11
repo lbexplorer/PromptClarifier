@@ -4,6 +4,16 @@ import ModeSelector from "./components/ModeSelector.jsx";
 import PromptInput from "./components/PromptInput.jsx";
 import ResultPanel from "./components/ResultPanel.jsx";
 
+/**
+ * Root application component for the local PromptClarifier UI.
+ *
+ * @returns {JSX.Element} Two-column workspace containing prompt input, mode
+ * selection, submission state, error display, results, and copy controls.
+ *
+ * @remarks
+ * The component owns page-level state only. API transport, mode selection, and
+ * result rendering stay in separate modules so they can evolve independently.
+ */
 export default function App() {
   const [rawPrompt, setRawPrompt] = useState("");
   const [mode, setMode] = useState("auto");
@@ -12,6 +22,17 @@ export default function App() {
   const [copiedLabel, setCopiedLabel] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
+  /**
+   * Validate input and call the optimize API.
+   *
+   * @returns {Promise<void>} Updates local state with either the response data
+   * or a user-facing error message.
+   *
+   * @remarks
+   * Empty input is rejected locally to avoid unnecessary backend calls. The
+   * selected mode is sent unchanged so the backend remains the source of truth
+   * for mode normalization and template selection.
+   */
   async function handleOptimize() {
     setError("");
     setCopiedLabel("");
@@ -32,6 +53,12 @@ export default function App() {
     }
   }
 
+  /**
+   * Show temporary feedback after a copy action.
+   *
+   * @param {string} label - Label of the copy button that completed.
+   * @returns {void}
+   */
   function handleCopied(label) {
     setCopiedLabel(label);
     window.setTimeout(() => setCopiedLabel(""), 1600);

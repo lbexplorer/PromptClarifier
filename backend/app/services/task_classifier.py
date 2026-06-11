@@ -4,6 +4,22 @@ STRUCTURED_SIGNALS = ("角色", "任务", "目标", "背景", "要求", "限制"
 
 
 def classify_task(raw_prompt: str, mode: str = "auto") -> str:
+    """Classify a prompt with lightweight keyword rules.
+
+    Args:
+        raw_prompt: User-entered requirement text.
+        mode: Optional legacy mode hint. ``concise`` and ``structured`` still
+        map directly for backward compatibility.
+
+    Returns:
+        str: Internal task type such as ``simple_task``, ``document_task``, or
+        ``engineering_task``.
+
+    Notes:
+        This is intentionally not a machine-learning classifier. It exists only
+        to preserve internal enhancement hooks while the frontend exposes simple
+        optimization-style choices.
+    """
     text = raw_prompt.strip()
 
     if mode == "concise":

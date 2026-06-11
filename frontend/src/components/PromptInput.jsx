@@ -1,3 +1,12 @@
+/**
+ * Controlled textarea for the user's original requirement or prompt.
+ *
+ * @param {object} props - Component props.
+ * @param {string} props.value - Current textarea value.
+ * @param {(value: string) => void} props.onChange - Callback fired with the
+ * latest textarea value.
+ * @returns {JSX.Element} Labeled prompt input field.
+ */
 export default function PromptInput({ value, onChange }) {
   return (
     <label className="field prompt-field">
