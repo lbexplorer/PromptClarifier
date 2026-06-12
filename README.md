@@ -8,7 +8,7 @@ PromptClarifier 是一个面向日常 AI 使用场景的需求澄清与提示词
 
 本项目适合用于 ChatGPT、Claude、豆包、Codex 等 AI 工具的提示词优化场景。
 
-当前版本进入第二阶段稳定版：前端输入原始需求并手动选择优化方向，调用后端 `POST /api/optimize`，后端可通过 `.env` 接入 OpenAI-compatible 大模型服务，返回真实提示词优化结果和需求澄清；未配置模型时仍可使用 Mock 结果进行本地调试。后端已拆分稳定的模式提示词模板，并会根据内部任务类型追加工程、文档等增强模板。
+当前版本进入第二阶段稳定版：前端输入原始需求并手动选择优化方向，调用后端 `POST /api/optimize`，后端可通过 `.env` 接入 OpenAI-compatible 大模型服务，返回真实提示词优化结果和需求澄清；未配置模型时仍可使用 Mock 结果进行本地调试。后端已将提示词选择统一为 `mode` 单一路由，并按 `prompts/modes/<mode>/system.md` 管理模式系统提示词。
 
 ## 快速开始
 
@@ -166,18 +166,22 @@ npm run build
 
 ## 优化方式
 
-当前版本先不做复杂自动任务分类，由用户在前端选择优化方式。工程任务、文档任务等类型不作为主选项展示，后端保留轻量内部识别能力，便于后续模板增强。
+当前版本由用户在前端选择优化方式。除 `auto` 外，后端不会根据原始输入重新选择或追加其他提示词模板；`auto` 会先根据原始输入转换为具体的 `basic`、`professional` 或 `planning`，再按该 mode 加载模板。工程任务、文档任务等 `task_type` 仍可用于响应展示或可选模型路由，但不参与模板拼接。
 
 | 前端选项 | `mode` | 说明 | 后端模板 |
 |---|---|---|---|
-| 自动判断 | `auto` | 自动选择合适的优化方式 | `basic_clarify.md` |
-| 基础优化 | `basic` | 适合快速的日常优化，消除模糊表达，补充关键信息 | `basic_clarify.md` |
-| 专业改写 | `professional` | 将宽泛需求改写为专业、可执行、可验收的指令 | `professional_rewrite.md` |
-| 步骤规划 | `planning` | 把复杂需求拆成阶段、步骤、交付物与验收标准 | `step_planning.md` |
+| 自动判断 | `auto` | 自动转换为合适的具体优化方式 | 先解析为具体 mode |
+| 基础优化 | `basic` | 适合快速的日常优化，输出一段式、轻量、直接可用的提示词 | `prompts/modes/basic/system.md` |
+| 专业改写 | `professional` | 生成更完整、结构化、可直接执行的专业任务提示词 | `prompts/modes/professional/system.md` |
+| 步骤规划 | `planning` | 把复杂需求拆成阶段、步骤、交付物与验收标准 | `prompts/modes/planning/system.md` |
 
-兼容旧 mode：`concise` 会映射到 `basic_clarify.md`，`structured` 会映射到 `professional_rewrite.md`。如果指定模板不存在，后端会回退到 `basic_clarify.md`，并在服务器日志中输出 warning 和 error，便于开发调试时快速定位模板缺失。
+兼容旧 mode：`concise` 会映射到 `basic`，`structured`、`codex`、`document` 会映射到 `professional`。如果指定模板不存在，后端会回退到 `prompts/modes/basic/system.md`，并在服务器日志中输出 warning 和 error，便于开发调试时快速定位模板缺失。
 
-真实大模型调用会通过 `build_messages(raw_prompt, mode, task_type)` 构建 OpenAI-compatible `messages`：`system` 读取 `system_prompt.md`，`user` 由模式模板、可选任务增强模板和用户上下文 JSON 组成。当前可选任务增强模板包括 `engineering_task.md` 和 `document_task.md`，仅作为后端内部增强逻辑，不作为前端主选项展示。
+真实大模型调用会通过 `build_messages(raw_prompt, mode, task_type)` 按分层 section 构建 OpenAI-compatible `messages`：`system` 由通用 `system_prompt.md` 和当前 mode 的 `system.md` 组成，`user` 包含 `prompts/user/runtime_instructions.md` 中的少量运行时限制、原始输入和运行时上下文 JSON。旧的工程、文档等增强模板已移入 `prompts/legacy/`，本轮不参与主流程拼接。
+
+`optimized_prompt` 是正式可复制使用的优化后提示词，不应包含“请先提供”“需要补充”等面向当前用户的追问；缺失材料、待确认事项和补充输入统一放入 `clarification.missing` 并在页面的“需求澄清”区域展示。
+
+基础优化与专业改写的定位不同：基础优化保持简短的一段式提示词，不展开多项专业维度；专业改写会补足角色、处理对象、改写要求、约束边界和输出要求，形成可直接提交给模型执行的完整任务提示词。
 
 ## 输出示例
 

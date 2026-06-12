@@ -16,9 +16,9 @@ def classify_task(raw_prompt: str, mode: str = "auto") -> str:
         ``engineering_task``.
 
     Notes:
-        This is intentionally not a machine-learning classifier. It exists only
-        to preserve internal enhancement hooks while the frontend exposes simple
-        optimization-style choices.
+        This is intentionally not a machine-learning classifier. It preserves a
+        lightweight task signal for auto mode, response display, and optional
+        model routing.
     """
     text = raw_prompt.strip()
 

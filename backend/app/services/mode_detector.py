@@ -10,8 +10,8 @@ class ResolvedMode:
 
     Attributes:
         mode: Canonical optimization mode used for prompt template selection.
-        task_type: Internal task type used by model routing and future template
-        enhancement. It is not required to match a frontend option.
+        task_type: Internal task type used by response display and optional
+        model routing. It is not used for prompt template composition.
     """
 
     mode: str
@@ -33,20 +33,18 @@ class IModeDetector(Protocol):
 
 
 class ManualModeDetector:
-    """Resolve optimization modes without introducing complex classification.
+    """Resolve optimization modes through a single mode-based route.
 
     Args:
-        raw_prompt: Passed to ``detect`` for lightweight keyword-based internal
-        task type detection.
+        raw_prompt: Used only when the selected mode is ``auto``.
         requested_mode: Frontend-selected optimization mode.
 
     Returns:
         ResolvedMode: Normalized mode plus internal task type.
 
     Notes:
-        Frontend choices stay focused on optimization style. Engineering and
-        document task labels remain internal so they can enhance prompts later
-        without increasing user selection cost.
+        Frontend choices stay focused on optimization style. Non-auto modes are
+        never changed by raw prompt classification.
     """
 
     MODE_ALIASES = {
@@ -55,9 +53,11 @@ class ManualModeDetector:
         "codex": "professional",
         "document": "professional",
     }
-    LEGACY_TASK_TYPE_BY_MODE = {
-        "codex": "engineering_task",
-        "document": "document_task",
+    PLANNING_SIGNALS = ("阶段", "步骤", "计划", "规划", "里程碑", "交付物", "验收标准", "拆解")
+    AUTO_MODE_BY_TASK_TYPE = {
+        "engineering_task": "professional",
+        "document_task": "professional",
+        "structured_task": "professional",
     }
 
     def detect(self, raw_prompt: str, requested_mode: str) -> ResolvedMode:
@@ -68,15 +68,20 @@ class ManualModeDetector:
             requested_mode: Raw mode value from the request body.
 
         Returns:
-            ResolvedMode: Canonical mode and task type for downstream template
-            selection and model routing.
+            ResolvedMode: Canonical mode and task type. Only ``mode`` selects
+            the prompt template.
         """
         raw_mode = (requested_mode or "auto").strip().lower() or "auto"
         mode = self.MODE_ALIASES.get(raw_mode, raw_mode)
-        task_type = self.LEGACY_TASK_TYPE_BY_MODE.get(raw_mode)
 
-        if task_type is None:
-            # 前端 mode 只决定优化方式；任务类型始终从原始输入识别，用于可选模板增强。
-            task_type = classify_task(raw_prompt, "auto")
+        if mode != "auto":
+            return ResolvedMode(mode=mode, task_type="simple_task")
 
-        return ResolvedMode(mode=mode, task_type=task_type)
+        task_type = classify_task(raw_prompt, "auto")
+        if any(signal in raw_prompt for signal in self.PLANNING_SIGNALS):
+            return ResolvedMode(mode="planning", task_type=task_type)
+
+        return ResolvedMode(
+            mode=self.AUTO_MODE_BY_TASK_TYPE.get(task_type, "basic"),
+            task_type=task_type,
+        )

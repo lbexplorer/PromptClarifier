@@ -6,7 +6,7 @@ from urllib import error, request
 from dotenv import load_dotenv
 
 from app.schemas.optimize_schema import Clarification
-from app.services.prompt_templates import load_mode_prompt, load_system_prompt, load_task_enhancer
+from app.services.prompt_templates import load_mode_prompt, load_system_prompt, load_user_runtime_prompt
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -97,7 +97,8 @@ def generate_mock_result(raw_prompt: str, mode: str, task_type: str) -> tuple[st
     Args:
         raw_prompt: Original user requirement text.
         mode: Canonical optimization mode.
-        task_type: Internal task type used to choose a mock response shape.
+        task_type: Internal task type kept for response compatibility and
+            optional model routing.
 
     Returns:
         tuple[str, Clarification]: Optimized prompt text and clarification data.
@@ -109,7 +110,7 @@ def generate_mock_result(raw_prompt: str, mode: str, task_type: str) -> tuple[st
     """
     text = raw_prompt.strip()
 
-    if mode == "structured" or task_type in {"structured_task", "engineering_task"}:
+    if mode in {"professional", "structured"}:
         optimized_prompt = (
             "任务目标：\n"
             f"请基于以下原始需求完成任务：{text}\n\n"
@@ -120,10 +121,10 @@ def generate_mock_result(raw_prompt: str, mode: str, task_type: str) -> tuple[st
             "输出要求：\n"
             "请输出清晰、可直接使用的结果，并说明关键处理思路。"
         )
-    elif task_type == "document_task":
+    elif mode == "planning":
         optimized_prompt = (
-            f"请根据以下需求处理文档：{text}。请尽量保持原有模板或文档的标题层级、字体样式、字号、"
-            "行间距、段落间距、对齐方式和整体排版结构，不改动固定文字，并输出格式规范、可直接使用的文档结果。"
+            f"请将以下需求拆解为可执行计划：{text}。\n\n"
+            "请按阶段列出关键步骤、每一步的交付物和验收标准，并标出执行前仍需确认的信息。"
         )
     else:
         optimized_prompt = (
@@ -178,19 +179,19 @@ def generate_llm_result(raw_prompt: str, mode: str, task_type: str) -> tuple[str
 
 
 def build_messages(raw_prompt: str, mode: str, task_type: str) -> list[dict[str, str]]:
-    """Build OpenAI-compatible chat messages from prompt templates.
+    """Build OpenAI-compatible chat messages from layered prompt sections.
 
     Args:
         raw_prompt: Original user requirement text.
-        mode: Canonical or legacy optimization mode used for mode-template
+        mode: Canonical or legacy optimization mode used for mode-system
             routing.
-        task_type: Internal task type used to append optional enhancer
-            instructions.
+        task_type: Internal task type included in context for response
+            compatibility and optional model routing.
 
     Returns:
-        list[dict[str, str]]: Two chat messages: the global system prompt and a
-        user prompt composed from the selected mode prompt, optional task
-        enhancer, and a JSON context block.
+        list[dict[str, str]]: Two chat messages. The system message contains
+        global and mode-specific instructions. The user message contains brief
+        runtime instructions, the original prompt, and lightweight context.
 
     Notes:
         The real LLM path uses this function as the single message-building
@@ -199,28 +200,51 @@ def build_messages(raw_prompt: str, mode: str, task_type: str) -> list[dict[str,
     """
     system_prompt = load_system_prompt().content
     mode_prompt = load_mode_prompt(mode).content
-    task_enhancer = load_task_enhancer(task_type)
-    task_enhancer_content = task_enhancer.content if task_enhancer else "无额外任务增强模板。"
-    user_context = {
+    user_runtime_prompt = load_user_runtime_prompt().content
+    runtime_context = {
         "mode": mode,
         "task_type": task_type,
-        "original_prompt": raw_prompt.strip(),
     }
-    user_content = (
-        "## Mode Prompt\n"
-        f"{mode_prompt}\n\n"
-        "## Task Enhancer\n"
-        f"{task_enhancer_content}\n\n"
-        "## User Context JSON\n"
-        "```json\n"
-        f"{json.dumps(user_context, ensure_ascii=False, indent=2)}\n"
-        "```"
+
+    system_content = _join_prompt_sections(
+        ("Global System Prompt", system_prompt),
+        ("Mode System Prompt", mode_prompt),
+    )
+    user_content = _join_prompt_sections(
+        ("Runtime Instructions", user_runtime_prompt),
+        ("Original Prompt", raw_prompt.strip()),
+        (
+            "Runtime Context JSON",
+            "```json\n"
+            f"{json.dumps(runtime_context, ensure_ascii=False, indent=2)}\n"
+            "```",
+        ),
     )
 
     return [
-        {"role": "system", "content": system_prompt},
+        {"role": "system", "content": system_content},
         {"role": "user", "content": user_content},
     ]
+
+
+def _join_prompt_sections(*sections: tuple[str, str]) -> str:
+    """Join non-empty prompt sections with stable markdown headings.
+
+    Args:
+        sections: Pairs of section title and markdown/text content.
+
+    Returns:
+        str: Markdown sections separated by blank lines.
+    """
+    rendered_sections = []
+    for title, content in sections:
+        stripped_content = content.strip()
+        if not stripped_content:
+            continue
+
+        rendered_sections.append(f"## {title}\n{stripped_content}")
+
+    return "\n\n".join(rendered_sections)
 
 
 def _post_chat_completion(raw_prompt: str, mode: str, task_type: str) -> dict:

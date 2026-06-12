@@ -30,8 +30,8 @@ class OptimizeResponse(BaseModel):
     """Response body rendered by the frontend result panel.
 
     Attributes:
-        task_type: Backend-internal task label used for model routing and future
-        template enhancement.
+        task_type: Backend-internal task label used for display and optional
+        model routing.
         optimized_prompt: Main optimized prompt shown and copied by the user.
         clarification: Confirmed and missing requirement details.
         full_text: Copy-ready combined text containing prompt and clarification.
