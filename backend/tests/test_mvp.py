@@ -7,7 +7,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app.api.optimize import optimize
-from app.schemas.optimize_schema import OptimizeRequest
+from app.schemas.optimize_schema import Clarification, OptimizeRequest
 from app.services.llm_client import LLMClientError, build_messages, generate_llm_result, generate_mock_result
 from app.services.mode_detector import ManualModeDetector
 from app.services.prompt_templates import load_prompt_template, load_user_runtime_prompt
@@ -30,6 +30,8 @@ class PromptClarifierMvpTest(unittest.TestCase):
 
         response = optimize_prompt(request)
 
+        self.assertEqual(response.mode, "basic")
+        self.assertEqual(response.model, "Mock")
         self.assertEqual(response.task_type, "simple_task")
         self.assertTrue(response.optimized_prompt)
         self.assertTrue(response.clarification.confirmed)
@@ -143,6 +145,32 @@ class PromptClarifierMvpTest(unittest.TestCase):
 
         request_body = send_request.call_args.args[1]
         self.assertEqual(request_body["model"], "pro-model")
+
+    def test_optimize_response_exposes_selected_pro_model(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "LLM_PROVIDER": "openai",
+                "LLM_API_KEY": "test-key",
+                "LLM_MODEL": "default-model",
+                "LLM_PRO_MODEL": "pro-model",
+                "ENABLE_PRO_MODEL_ROUTING": "true",
+                "PRO_MODEL_TASK_TYPES": "structured_task",
+            },
+            clear=False,
+        ):
+            with patch("app.services.prompt_optimizer.generate_llm_result") as generate_result:
+                generate_result.return_value = (
+                    "优化结果",
+                    Clarification(confirmed=["目标"], missing=["细节"]),
+                )
+
+                response = optimize_prompt(
+                    OptimizeRequest(raw_prompt="请拆成阶段、步骤、交付物和验收标准", mode="auto")
+                )
+
+        self.assertEqual(response.mode, "planning")
+        self.assertEqual(response.model, "pro-model")
 
     def test_api_returns_bad_gateway_when_configured_llm_fails(self):
         request = OptimizeRequest(raw_prompt="帮我优化需求")
@@ -269,14 +297,14 @@ class PromptClarifierMvpTest(unittest.TestCase):
     def test_build_messages_loads_system_prompt(self):
         messages = build_messages("帮我优化需求", "basic", "simple_task")
 
-        self.assertIn("需求澄清与提示词优化助手", messages[0]["content"])
+        self.assertIn("用户提示词精准描述专家", messages[0]["content"])
 
     def test_build_messages_system_includes_mode_system_prompt(self):
         messages = build_messages("帮我优化需求", "professional", "simple_task")
 
         self.assertIn("## Global System Prompt", messages[0]["content"])
-        self.assertIn("## Mode System Prompt", messages[0]["content"])
-        self.assertIn("当前优化方式为“专业改写”", messages[0]["content"])
+        self.assertIn("## Optimization Background Prompt", messages[0]["content"])
+        self.assertIn("泛泛而谈的用户提示词", messages[0]["content"])
 
     def test_build_messages_system_keeps_missing_inputs_out_of_optimized_prompt(self):
         messages = build_messages("帮我优化这个报告内容，让它更通顺，看起来更正式一点，不要太啰嗦。", "professional", "simple_task")
@@ -284,21 +312,18 @@ class PromptClarifierMvpTest(unittest.TestCase):
 
         self.assertIn("不要把“请先提供”“需要补充”“待提供”", system_content)
         self.assertIn("缺失信息只能写入 `clarification.missing`", system_content)
-        self.assertIn("不要把“请先提供待优化文本”", system_content)
-        self.assertIn("以下报告内容", system_content)
+        self.assertIn("不要与用户进行交互或询问更多信息", system_content)
+        self.assertIn("输出的是优化后的提示词本身", system_content)
 
-    def test_professional_prompt_requires_directly_runnable_complete_prompt(self):
+    def test_professional_prompt_uses_background_and_reliability_workflow(self):
         messages = build_messages("帮我优化这个报告内容，让它更通顺，看起来更正式一点，不要太啰嗦。", "professional", "simple_task")
         system_content = messages[0]["content"]
 
-        self.assertIn("可直接运行的完整提示词", system_content)
-        self.assertIn("角色/任务目标", system_content)
-        self.assertIn("处理对象", system_content)
-        self.assertIn("改写要求", system_content)
-        self.assertIn("约束边界", system_content)
-        self.assertIn("输出要求", system_content)
-        self.assertIn("禁止只输出优化要求清单", system_content)
-        self.assertIn("请你作为专业报告编辑", system_content)
+        self.assertIn("## Background", system_content)
+        self.assertIn("具体、精准的描述", system_content)
+        self.assertIn("## Workflow", system_content)
+        self.assertIn("识别需要具体化的关键要素和参数", system_content)
+        self.assertIn("重新组织表达", system_content)
 
     def test_basic_prompt_remains_lightweight_and_distinct_from_professional(self):
         basic_content = build_messages("帮我优化需求", "basic", "simple_task")[0]["content"]
@@ -306,6 +331,23 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertIn("一段式、轻量、直接改写", basic_content)
         self.assertIn("不要输出多项专业维度清单", basic_content)
         self.assertIn("不要展开验收标准", basic_content)
+        self.assertIn("## Background", basic_content)
+        self.assertIn("零散、口语化或目标不够明确", basic_content)
+        self.assertIn("## Workflow", basic_content)
+        self.assertIn("补齐最小必要的任务目标", basic_content)
+        self.assertNotIn("当前优化方式为“基础优化”", basic_content)
+
+    def test_planning_prompt_uses_background_and_reliability_workflow(self):
+        planning_content = build_messages("请拆成阶段、步骤、交付物和验收标准", "planning", "structured_task")[0][
+            "content"
+        ]
+
+        self.assertIn("## Background", planning_content)
+        self.assertIn("复杂、长期、多步骤或边界不清", planning_content)
+        self.assertIn("## Workflow", planning_content)
+        self.assertIn("判断任务的自然阶段边界", planning_content)
+        self.assertIn("交付物和验收标准", planning_content)
+        self.assertNotIn("当前优化方式为“步骤规划”", planning_content)
 
     def test_build_messages_user_contains_original_prompt_section(self):
         messages = build_messages("帮我优化需求", "basic", "simple_task")
@@ -348,7 +390,9 @@ class PromptClarifierMvpTest(unittest.TestCase):
     def test_build_messages_uses_professional_mode_prompt_in_system(self):
         messages = build_messages("给代码函数和模块补充必要注释", "professional", "engineering_task")
 
-        self.assertIn("当前优化方式为“专业改写”", messages[0]["content"])
+        self.assertIn("Optimization Background Prompt", messages[0]["content"])
+        self.assertIn("精准、具体的描述", messages[0]["content"])
+        self.assertIn("## Workflow", messages[0]["content"])
         self.assertNotIn("工程任务增强", messages[0]["content"])
         self.assertNotIn("工程任务增强", messages[1]["content"])
 
@@ -391,7 +435,7 @@ class PromptClarifierMvpTest(unittest.TestCase):
 
         request_body = send_request.call_args.args[1]
         self.assertEqual([message["role"] for message in request_body["messages"]], ["system", "user"])
-        self.assertIn("Mode System Prompt", request_body["messages"][0]["content"])
+        self.assertIn("Optimization Background Prompt", request_body["messages"][0]["content"])
         self.assertIn("Runtime Context JSON", request_body["messages"][1]["content"])
 
 

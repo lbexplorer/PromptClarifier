@@ -1,5 +1,5 @@
 from app.schemas.optimize_schema import OptimizeRequest, OptimizeResponse
-from app.services.llm_client import generate_llm_result
+from app.services.llm_client import generate_llm_result, select_model_label
 from app.services.mode_detector import ManualModeDetector
 
 
@@ -36,6 +36,8 @@ def optimize_prompt(request: OptimizeRequest) -> OptimizeResponse:
     )
 
     return OptimizeResponse(
+        mode=resolved_mode.mode,
+        model=select_model_label(resolved_mode.task_type),
         task_type=resolved_mode.task_type,
         optimized_prompt=optimized_prompt,
         clarification=clarification,

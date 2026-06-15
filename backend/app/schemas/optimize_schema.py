@@ -30,6 +30,9 @@ class OptimizeResponse(BaseModel):
     """Response body rendered by the frontend result panel.
 
     Attributes:
+        mode: Canonical optimization mode resolved by the backend.
+        model: Model label selected for this request. Uses ``Mock`` when the
+            request is handled by the deterministic local fallback.
         task_type: Backend-internal task label used for display and optional
         model routing.
         optimized_prompt: Main optimized prompt shown and copied by the user.
@@ -37,6 +40,8 @@ class OptimizeResponse(BaseModel):
         full_text: Copy-ready combined text containing prompt and clarification.
     """
 
+    mode: str
+    model: str
     task_type: str
     optimized_prompt: str
     clarification: Clarification

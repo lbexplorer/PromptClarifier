@@ -178,6 +178,26 @@ def generate_llm_result(raw_prompt: str, mode: str, task_type: str) -> tuple[str
     return optimized_prompt, clarification
 
 
+def select_model_label(task_type: str) -> str:
+    """Return the user-facing model label selected for a request.
+
+    Args:
+        task_type: Internal task type resolved before model execution.
+
+    Returns:
+        str: Configured model name, or ``Mock`` when the request will use the
+        local deterministic fallback.
+    """
+    provider = _env_value("LLM_PROVIDER", "mock").lower()
+    api_key = _env_value("LLM_API_KEY")
+    model = _select_model(task_type)
+
+    if provider in {"", "mock"} or not api_key or not model:
+        return "Mock"
+
+    return model
+
+
 def build_messages(raw_prompt: str, mode: str, task_type: str) -> list[dict[str, str]]:
     """Build OpenAI-compatible chat messages from layered prompt sections.
 
@@ -208,7 +228,7 @@ def build_messages(raw_prompt: str, mode: str, task_type: str) -> list[dict[str,
 
     system_content = _join_prompt_sections(
         ("Global System Prompt", system_prompt),
-        ("Mode System Prompt", mode_prompt),
+        ("Optimization Background Prompt", mode_prompt),
     )
     user_content = _join_prompt_sections(
         ("Runtime Instructions", user_runtime_prompt),
