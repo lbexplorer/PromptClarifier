@@ -5,7 +5,7 @@ from urllib import error, request
 
 from dotenv import load_dotenv
 
-from app.schemas.optimize_schema import Clarification
+from app.schemas.optimize_schema import Clarification, PromptBuildResult, PromptSection
 from app.services.prompt_templates import load_mode_prompt, load_system_prompt, load_user_runtime_prompt
 
 
@@ -198,6 +198,100 @@ def select_model_label(task_type: str) -> str:
     return model
 
 
+def build_prompt_result(
+    raw_prompt: str,
+    requested_mode: str,
+    resolved_mode: str,
+    task_type: str,
+    model: str,
+) -> PromptBuildResult:
+    """Build chat messages and expose each prompt section for debugging.
+
+    Args:
+        raw_prompt: Original user requirement text.
+        requested_mode: Raw mode value submitted by the frontend.
+        resolved_mode: Canonical mode selected by backend routing.
+        task_type: Internal task type used for display and model routing.
+        model: User-facing model label selected for this request.
+
+    Returns:
+        PromptBuildResult: Full prompt construction trace without model output.
+    """
+    system_template = load_system_prompt()
+    mode_template = load_mode_prompt(resolved_mode)
+    user_runtime_template = load_user_runtime_prompt()
+    normalized_prompt = raw_prompt.strip()
+    runtime_context = {
+        "mode": resolved_mode,
+        "task_type": task_type,
+    }
+    context_json = "```json\n" f"{json.dumps(runtime_context, ensure_ascii=False, indent=2)}\n" "```"
+
+    sections = [
+        _make_prompt_section(
+            name="Global System Prompt",
+            role="system",
+            source=system_template.name,
+            content=system_template.content,
+        ),
+        _make_prompt_section(
+            name="Optimization Background Prompt",
+            role="system",
+            source=mode_template.name,
+            content=mode_template.content,
+        ),
+        _make_prompt_section(
+            name="Runtime Instructions",
+            role="user",
+            source=user_runtime_template.name,
+            content=user_runtime_template.content,
+        ),
+        _make_prompt_section(
+            name="Original Prompt",
+            role="user",
+            source="request.raw_prompt",
+            content=normalized_prompt,
+        ),
+        _make_prompt_section(
+            name="Runtime Context JSON",
+            role="user",
+            source="runtime.context",
+            content=context_json,
+        ),
+    ]
+
+    system_content = _join_prompt_sections(
+        *[(section.name, section.content) for section in sections if section.role == "system"]
+    )
+    user_content = _join_prompt_sections(
+        *[(section.name, section.content) for section in sections if section.role == "user"]
+    )
+
+    return PromptBuildResult(
+        raw_prompt=normalized_prompt,
+        requested_mode=(requested_mode or "auto").strip().lower() or "auto",
+        resolved_mode=resolved_mode,
+        task_type=task_type,
+        model=model,
+        selected_templates={
+            "global_system": system_template.name,
+            "mode_system": mode_template.name,
+            "user_runtime": user_runtime_template.name,
+        },
+        sections=sections,
+        messages=[
+            {"role": "system", "content": system_content},
+            {"role": "user", "content": user_content},
+        ],
+        warnings=_build_prompt_warnings(
+            raw_prompt=normalized_prompt,
+            requested_mode=requested_mode,
+            resolved_mode=resolved_mode,
+            task_type=task_type,
+        ),
+    )
+
+
 def build_messages(raw_prompt: str, mode: str, task_type: str) -> list[dict[str, str]]:
     """Build OpenAI-compatible chat messages from layered prompt sections.
 
@@ -218,33 +312,69 @@ def build_messages(raw_prompt: str, mode: str, task_type: str) -> list[dict[str,
         entry point. ``generate_mock_result`` remains a deterministic fallback
         and does not participate in prompt construction.
     """
-    system_prompt = load_system_prompt().content
-    mode_prompt = load_mode_prompt(mode).content
-    user_runtime_prompt = load_user_runtime_prompt().content
-    runtime_context = {
-        "mode": mode,
-        "task_type": task_type,
+    return build_prompt_result(
+        raw_prompt=raw_prompt,
+        requested_mode=mode,
+        resolved_mode=mode,
+        task_type=task_type,
+        model=select_model_label(task_type),
+    ).messages
+
+
+def _make_prompt_section(name: str, role: str, source: str, content: str) -> PromptSection:
+    """Create a debug section with stable metadata for display."""
+    stripped_content = content.strip()
+    preview = " ".join(stripped_content.split())
+    if len(preview) > 120:
+        preview = f"{preview[:120]}..."
+
+    return PromptSection(
+        name=name,
+        role=role,
+        source=source,
+        chars=len(stripped_content),
+        preview=preview,
+        content=stripped_content,
+    )
+
+
+def _build_prompt_warnings(raw_prompt: str, requested_mode: str, resolved_mode: str, task_type: str) -> list[str]:
+    """Generate human-readable routing warnings for the debug endpoint."""
+    raw_mode = (requested_mode or "auto").strip().lower() or "auto"
+    mode_aliases = {
+        "concise": "basic",
+        "structured": "professional",
+        "codex": "professional",
+        "document": "professional",
     }
+    warnings = []
 
-    system_content = _join_prompt_sections(
-        ("Global System Prompt", system_prompt),
-        ("Optimization Background Prompt", mode_prompt),
-    )
-    user_content = _join_prompt_sections(
-        ("Runtime Instructions", user_runtime_prompt),
-        ("Original Prompt", raw_prompt.strip()),
-        (
-            "Runtime Context JSON",
-            "```json\n"
-            f"{json.dumps(runtime_context, ensure_ascii=False, indent=2)}\n"
-            "```",
-        ),
-    )
+    if raw_mode == "auto" and resolved_mode != "auto":
+        warnings.append(f"requested_mode auto 已解析为 {resolved_mode}")
+    if raw_mode in mode_aliases:
+        warnings.append(f"requested_mode alias {raw_mode} 已解析为 {resolved_mode}")
+    if raw_mode in {"basic", "professional", "planning"}:
+        warnings.append("手动 mode 不会重新根据原始输入选择 mode")
+    if task_type == "simple_task":
+        warnings.append("simple_task 不触发复杂任务模型路由")
+    if _looks_like_document_without_body(raw_prompt):
+        warnings.append("输入疑似报告/文档内容但未提供具体正文")
+    if _looks_like_git_task(raw_prompt) and task_type != "engineering_task":
+        warnings.append("输入疑似 git/提交/分支任务但未识别为 engineering_task")
 
-    return [
-        {"role": "system", "content": system_content},
-        {"role": "user", "content": user_content},
-    ]
+    return warnings
+
+
+def _looks_like_document_without_body(raw_prompt: str) -> bool:
+    text = raw_prompt.strip()
+    document_signals = ("报告", "文档", "正文", "内容", "材料", "说明书")
+    body_markers = ("正文：", "原文：", "内容如下", "```", "\n\n")
+    return any(signal in text for signal in document_signals) and not any(marker in text for marker in body_markers)
+
+
+def _looks_like_git_task(raw_prompt: str) -> bool:
+    git_signals = ("git", "Git", "提交", "分支", "merge", "合并", "main", "commit", "branch")
+    return any(signal in raw_prompt for signal in git_signals)
 
 
 def _join_prompt_sections(*sections: tuple[str, str]) -> str:

@@ -46,3 +46,28 @@ class OptimizeResponse(BaseModel):
     optimized_prompt: str
     clarification: Clarification
     full_text: str
+
+
+class PromptSection(BaseModel):
+    """One source section that contributes to the final chat messages."""
+
+    name: str
+    role: str
+    source: str
+    chars: int
+    preview: str
+    content: str
+
+
+class PromptBuildResult(BaseModel):
+    """Debug response describing how request input becomes final messages."""
+
+    raw_prompt: str
+    requested_mode: str
+    resolved_mode: str
+    task_type: str
+    model: str
+    selected_templates: dict[str, str]
+    sections: list[PromptSection]
+    messages: list[dict[str, str]]
+    warnings: list[str]

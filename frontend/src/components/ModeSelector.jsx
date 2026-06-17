@@ -73,7 +73,7 @@ export default function ModeSelector({ value, onChange }) {
 
   return (
     <div className="field mode-field" ref={containerRef}>
-      <span id="mode-selector-label">优化提示词</span>
+      <span id="mode-selector-label">优化方向</span>
       <button
         type="button"
         className="mode-trigger"

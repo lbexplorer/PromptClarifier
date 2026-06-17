@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { optimizePrompt } from "./api/optimize.js";
+import { debugPromptMessages, optimizePrompt } from "./api/optimize.js";
+import DebugPanel from "./components/DebugPanel.jsx";
 import FeatureNav from "./components/FeatureNav.jsx";
 import HistoryPanel from "./components/HistoryPanel.jsx";
 import ModeSelector from "./components/ModeSelector.jsx";
@@ -28,6 +29,7 @@ export default function App() {
   const [rawPrompt, setRawPrompt] = useState("");
   const [mode, setMode] = useState("auto");
   const [result, setResult] = useState(null);
+  const [debugResult, setDebugResult] = useState(null);
   const [currentRecord, setCurrentRecord] = useState(null);
   const [sourceRecord, setSourceRecord] = useState(null);
   const [historyRecords, setHistoryRecords] = useState(() => loadHistoryRecords());
@@ -36,6 +38,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [copiedLabel, setCopiedLabel] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isDebugLoading, setIsDebugLoading] = useState(false);
 
   useEffect(() => {
     saveHistoryRecords(historyRecords);
@@ -97,6 +100,27 @@ export default function App() {
       setCurrentRecord({ ...currentRecord, copied: true });
     }
     window.setTimeout(() => setCopiedLabel(""), 1600);
+  }
+
+  async function handleDebugMessages() {
+    setError("");
+    setCopiedLabel("");
+
+    if (!rawPrompt.trim()) {
+      setError("请先输入原始需求。");
+      return;
+    }
+
+    setIsDebugLoading(true);
+    try {
+      const data = await debugPromptMessages({ raw_prompt: rawPrompt, mode });
+      setDebugResult(data);
+      setActiveView("debug");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setIsDebugLoading(false);
+    }
   }
 
   function handleFeedback(feedback) {
@@ -166,6 +190,10 @@ export default function App() {
       );
     }
 
+    if (activeView === "debug") {
+      return <DebugPanel debugResult={debugResult} onBack={() => setActiveView("workspace")} />;
+    }
+
     if (activeView !== "workspace") {
       return <PlaceholderPanel view={activeView} onBack={() => setActiveView("workspace")} />;
     }
@@ -174,10 +202,25 @@ export default function App() {
       <div className="workspace">
         <section className="input-panel">
           <PromptInput value={rawPrompt} onChange={setRawPrompt} />
-          <div className="controls">
+          <div className="settings-panel" aria-label="优化设置">
+            <div className="settings-heading">
+              <span className="section-icon" aria-hidden="true">⌁</span>
+              <h2>优化设置</h2>
+            </div>
             <ModeSelector value={mode} onChange={setMode} />
+          </div>
+          <div className="controls">
             <button type="button" className="primary-button" onClick={() => handleOptimize()} disabled={isLoading}>
-              {isLoading ? "优化中..." : "优化提示词"}
+              <span aria-hidden="true">✦</span>
+              {isLoading ? "优化中..." : "开始优化"}
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={handleDebugMessages}
+              disabled={isDebugLoading || isLoading}
+            >
+              {isDebugLoading ? "分析中..." : "提示词构建调试"}
             </button>
           </div>
           {error && <div className="error-message">{error}</div>}
@@ -199,9 +242,12 @@ export default function App() {
   return (
     <main className="app-shell">
       <header className="app-header">
-        <div>
-          <p className="eyebrow">PromptClarifier</p>
-          <h1>AI 需求澄清与提示词优化助手</h1>
+        <div className="brand-group">
+          <div className="brand-mark" aria-hidden="true">P</div>
+          <div className="brand-copy">
+            <p className="eyebrow">PromptClarifier</p>
+            <h1>AI 需求澄清与提示词优化助手</h1>
+          </div>
         </div>
         <FeatureNav activeView={activeView} onOpenFeature={handleOpenFeature} />
       </header>

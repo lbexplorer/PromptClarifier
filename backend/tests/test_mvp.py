@@ -6,9 +6,15 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from app.api.optimize import optimize
+from app.api.optimize import debug_messages, optimize
 from app.schemas.optimize_schema import Clarification, OptimizeRequest
-from app.services.llm_client import LLMClientError, build_messages, generate_llm_result, generate_mock_result
+from app.services.llm_client import (
+    LLMClientError,
+    build_messages,
+    build_prompt_result,
+    generate_llm_result,
+    generate_mock_result,
+)
 from app.services.mode_detector import ManualModeDetector
 from app.services.prompt_templates import load_prompt_template, load_user_runtime_prompt
 from app.services.prompt_optimizer import optimize_prompt
@@ -294,10 +300,64 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertEqual([message["role"] for message in messages], ["system", "user"])
         self.assertEqual(len(messages), 2)
 
+    def test_build_prompt_result_exposes_sections_templates_and_messages(self):
+        result = build_prompt_result(
+            raw_prompt="帮我优化需求",
+            requested_mode="auto",
+            resolved_mode="basic",
+            task_type="simple_task",
+            model="Mock",
+        )
+
+        self.assertEqual(result.raw_prompt, "帮我优化需求")
+        self.assertEqual(result.requested_mode, "auto")
+        self.assertEqual(result.resolved_mode, "basic")
+        self.assertEqual(result.task_type, "simple_task")
+        self.assertEqual(result.model, "Mock")
+        self.assertIn("global_system", result.selected_templates)
+        self.assertIn("mode_system", result.selected_templates)
+        self.assertIn("user_runtime", result.selected_templates)
+        self.assertEqual([message["role"] for message in result.messages], ["system", "user"])
+        self.assertEqual(build_messages("帮我优化需求", "basic", "simple_task"), result.messages)
+        self.assertGreaterEqual(len(result.sections), 5)
+        first_section = result.sections[0]
+        self.assertEqual(first_section.name, "Global System Prompt")
+        self.assertEqual(first_section.role, "system")
+        self.assertEqual(first_section.source, "system_prompt.md")
+        self.assertEqual(first_section.chars, len(first_section.content))
+        self.assertTrue(first_section.preview)
+        self.assertIn("simple_task 不触发复杂任务模型路由", result.warnings)
+
+    def test_debug_messages_endpoint_returns_prompt_build_without_calling_llm(self):
+        request = OptimizeRequest(raw_prompt="请拆成阶段、步骤、交付物和验收标准", mode="auto")
+
+        with patch("app.api.optimize.optimize_prompt") as optimize_prompt_mock:
+            response = debug_messages(request)
+
+        optimize_prompt_mock.assert_not_called()
+        self.assertEqual(response.raw_prompt, request.raw_prompt)
+        self.assertEqual(response.requested_mode, "auto")
+        self.assertEqual(response.resolved_mode, "planning")
+        self.assertEqual(response.task_type, "structured_task")
+        self.assertEqual([message["role"] for message in response.messages], ["system", "user"])
+        self.assertTrue(response.sections)
+        self.assertIn("auto 已解析为 planning", " ".join(response.warnings))
+
+    def test_debug_messages_warnings_cover_alias_manual_and_suspicious_inputs(self):
+        alias_response = debug_messages(OptimizeRequest(raw_prompt="帮我优化需求", mode="codex"))
+        manual_response = debug_messages(OptimizeRequest(raw_prompt="给代码函数补充注释", mode="professional"))
+        document_response = debug_messages(OptimizeRequest(raw_prompt="帮我优化这个报告内容，让它更正式", mode="basic"))
+        git_response = debug_messages(OptimizeRequest(raw_prompt="请说明 merge 到 main 分支的提交策略", mode="basic"))
+
+        self.assertIn("alias codex 已解析为 professional", " ".join(alias_response.warnings))
+        self.assertIn("手动 mode 不会重新根据原始输入选择 mode", " ".join(manual_response.warnings))
+        self.assertIn("疑似报告/文档内容但未提供具体正文", " ".join(document_response.warnings))
+        self.assertIn("疑似 git/提交/分支任务但未识别为 engineering_task", " ".join(git_response.warnings))
+
     def test_build_messages_loads_system_prompt(self):
         messages = build_messages("帮我优化需求", "basic", "simple_task")
 
-        self.assertIn("用户提示词精准描述专家", messages[0]["content"])
+        self.assertIn("用户提示词优化器", messages[0]["content"])
 
     def test_build_messages_system_includes_mode_system_prompt(self):
         messages = build_messages("帮我优化需求", "professional", "simple_task")
@@ -305,6 +365,37 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertIn("## Global System Prompt", messages[0]["content"])
         self.assertIn("## Optimization Background Prompt", messages[0]["content"])
         self.assertIn("泛泛而谈的用户提示词", messages[0]["content"])
+
+    def test_build_messages_does_not_duplicate_section_titles(self):
+        cases = [
+            ("basic", "simple_task", "# Basic Optimization Prompt"),
+            ("professional", "simple_task", "# Role: 用户提示词精准描述专家"),
+            ("planning", "structured_task", "# Step Planning Prompt"),
+        ]
+
+        for mode, task_type, duplicate_mode_title in cases:
+            with self.subTest(mode=mode):
+                messages = build_messages("帮我优化需求", mode, task_type)
+                system_content = messages[0]["content"]
+
+                self.assertIn("## Global System Prompt", system_content)
+                self.assertIn("## Optimization Background Prompt", system_content)
+                self.assertNotIn("## Global System Prompt\n# Global System Prompt", system_content)
+                self.assertNotIn(
+                    f"## Optimization Background Prompt\n{duplicate_mode_title}",
+                    system_content,
+                )
+
+    def test_prompt_templates_keep_global_boundaries_out_of_mode_and_runtime_sections(self):
+        messages = build_messages("帮我优化需求", "basic", "simple_task")
+        full_content = "\n".join(message["content"] for message in messages)
+        user_content = messages[1]["content"]
+
+        self.assertLessEqual(full_content.count("回答或执行"), 1)
+        self.assertLessEqual(full_content.count("不要对用户原始需求中的任务进行实际操作"), 0)
+        self.assertNotIn("system JSON schema", user_content)
+        self.assertNotIn("不是回答或执行原始需求", user_content)
+        self.assertIn("Runtime Context JSON", user_content)
 
     def test_build_messages_system_keeps_missing_inputs_out_of_optimized_prompt(self):
         messages = build_messages("帮我优化这个报告内容，让它更通顺，看起来更正式一点，不要太啰嗦。", "professional", "simple_task")
@@ -320,10 +411,12 @@ class PromptClarifierMvpTest(unittest.TestCase):
         system_content = messages[0]["content"]
 
         self.assertIn("## Background", system_content)
-        self.assertIn("具体、精准的描述", system_content)
+        self.assertIn("专业、具体、可执行、可验收", system_content)
+        self.assertIn("精准、具体的描述", system_content)
         self.assertIn("## Workflow", system_content)
         self.assertIn("识别需要具体化的关键要素和参数", system_content)
         self.assertIn("重新组织表达", system_content)
+        self.assertNotIn("直接输出精准化后的用户提示词文本", system_content)
 
     def test_basic_prompt_remains_lightweight_and_distinct_from_professional(self):
         basic_content = build_messages("帮我优化需求", "basic", "simple_task")[0]["content"]
@@ -354,12 +447,14 @@ class PromptClarifierMvpTest(unittest.TestCase):
         user_content = messages[1]["content"]
 
         self.assertIn("## Runtime Instructions", user_content)
-        self.assertIn("优化提示词文本本身", user_content)
-        self.assertIn("不是回答或执行原始需求", user_content)
+        self.assertIn("待优化原始需求", user_content)
+        self.assertIn("Runtime Context JSON", user_content)
+        self.assertIn("仅用于理解本次优化策略", user_content)
         self.assertIn("## Original Prompt", user_content)
         self.assertIn("帮我优化需求", user_content)
         self.assertNotIn("## Mode Prompt", user_content)
         self.assertNotIn("当前优化方式为“基础优化”", user_content)
+        self.assertNotIn("system JSON schema", user_content)
 
     def test_user_runtime_instructions_are_loaded_from_prompt_template(self):
         template = load_user_runtime_prompt()
@@ -367,7 +462,8 @@ class PromptClarifierMvpTest(unittest.TestCase):
 
         self.assertEqual(template.name, "user/runtime_instructions.md")
         self.assertIn(template.content, messages[1]["content"])
-        self.assertIn("可直接提交给模型执行", template.content)
+        self.assertIn("运行时输入", template.content)
+        self.assertIn("仅用于理解本次优化策略", template.content)
 
     def test_build_messages_includes_valid_user_context_json(self):
         messages = build_messages("帮我优化需求", "professional", "structured_task")
