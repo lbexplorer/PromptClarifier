@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from app.api.optimize import debug_messages, optimize
-from app.schemas.optimize_schema import Clarification, OptimizeRequest
+from app.api.optimize import debug_messages, evaluate, optimize
+from app.schemas.optimize_schema import Clarification, EvaluationRequest, OptimizeRequest
 from app.services.llm_client import (
     LLMClientError,
     build_messages,
@@ -17,6 +17,13 @@ from app.services.llm_client import (
 )
 from app.services.mode_detector import ManualModeDetector
 from app.services.prompt_templates import load_prompt_template, load_user_runtime_prompt
+from app.services.prompt_evaluation import (
+    EmbeddingSemanticEvaluator,
+    EvaluationContext,
+    LLMJudgeEvaluator,
+    RuleBasedEvaluator,
+    evaluate_prompt,
+)
 from app.services.prompt_optimizer import optimize_prompt
 from app.services.task_classifier import classify_task
 
@@ -43,6 +50,7 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertTrue(response.clarification.confirmed)
         self.assertIn("【优化后提示词】", response.full_text)
         self.assertIn("【需求澄清】", response.full_text)
+        self.assertIsNone(response.evaluation)
 
     def test_professional_mode_keeps_prompt_mode_and_detects_task_type(self):
         request = OptimizeRequest(raw_prompt="帮我写一段说明", mode="professional")
@@ -189,6 +197,206 @@ class PromptClarifierMvpTest(unittest.TestCase):
 
         self.assertEqual(error_context.exception.status_code, 502)
         self.assertIn("LLM request failed", error_context.exception.detail)
+
+    def test_rule_based_evaluator_scores_structured_prompt_higher_than_short_prompt(self):
+        structured = evaluate_prompt(
+            raw_prompt="帮我写说明",
+            optimized_prompt=(
+                "任务目标：请基于以下产品功能生成一份清晰说明。\n"
+                "具体要求：1. 保留核心信息；2. 避免夸大；3. 确保表达准确。\n"
+                "输出格式：请用 Markdown 列表输出，并包含验收标准。"
+            ),
+            mode="professional",
+            task_type="simple_task",
+            evaluator_mode="rule_only",
+        )
+        short = evaluate_prompt(
+            raw_prompt="优化一下",
+            optimized_prompt="帮我优化一下。",
+            mode="basic",
+            task_type="simple_task",
+            evaluator_mode="rule_only",
+        )
+
+        self.assertGreater(structured.overall_score, short.overall_score)
+        self.assertEqual(structured.evaluators, ["rule_based"])
+        self.assertEqual(structured.extension_status["llm_judge"], "skipped")
+        self.assertEqual(structured.extension_status["embedding_semantic"], "skipped")
+        self.assertEqual(
+            [metric.key for metric in structured.metrics],
+            ["clarity", "completeness", "structure", "actionability", "constraints"],
+        )
+
+    def test_rule_based_evaluator_reports_missing_output_and_constraints(self):
+        context = EvaluationContext(
+            raw_prompt="写一下",
+            optimized_prompt="请写一段介绍。",
+            mode="basic",
+            task_type="simple_task",
+        )
+
+        metrics = {metric.key: metric for metric in RuleBasedEvaluator().evaluate(context)}
+
+        self.assertIn("补充输出要求", metrics["completeness"].suggestions)
+        self.assertIn("补充约束条件", metrics["completeness"].suggestions)
+        self.assertTrue(metrics["constraints"].suggestions)
+
+    def test_embedding_semantic_evaluator_reports_similarity_and_preserved_intent(self):
+        context = EvaluationContext(
+            raw_prompt="请帮我开发评分系统，先实现规则评估，并预留 LLM Judge 和 embedding 扩展接口。",
+            optimized_prompt=(
+                "请开发评分系统的评估模块，先实现基于规则的评分，并为 LLM Judge 与 embedding "
+                "语义评估保留扩展接口。"
+            ),
+            mode="basic",
+            task_type="engineering_task",
+        )
+
+        findings = EmbeddingSemanticEvaluator().evaluate(context)
+
+        self.assertGreaterEqual(findings.similarity_score, 0.45)
+        self.assertTrue(findings.intent_preserved)
+        self.assertEqual(findings.predicted_task_type, "engineering_task")
+        self.assertIn(findings.risk_level, {"low", "medium"})
+        self.assertIn("raw_signals", findings.judge_context)
+
+    def test_embedding_semantic_evaluator_flags_intent_drift(self):
+        context = EvaluationContext(
+            raw_prompt="请根据 Word 模板整理报告，保持原有格式。",
+            optimized_prompt="请写一首关于夏天旅行的短诗，并使用轻松语气。",
+            mode="basic",
+            task_type="document_task",
+        )
+
+        findings = EmbeddingSemanticEvaluator().evaluate(context)
+
+        self.assertFalse(findings.intent_preserved)
+        self.assertEqual(findings.risk_level, "high")
+        self.assertTrue(findings.risk_reasons)
+        self.assertTrue(findings.judge_context["lost_signals"])
+
+    def test_embedding_semantic_evaluator_predicts_structured_task(self):
+        context = EvaluationContext(
+            raw_prompt="请拆成阶段、步骤、交付物和验收标准",
+            optimized_prompt="请输出阶段计划，每个阶段包含关键步骤、交付物和验收标准。",
+            mode="planning",
+            task_type="simple_task",
+        )
+
+        findings = EmbeddingSemanticEvaluator().evaluate(context)
+
+        self.assertEqual(findings.predicted_task_type, "structured_task")
+
+    def test_llm_judge_evaluator_uses_fallback_without_model_config(self):
+        context = EvaluationContext(
+            raw_prompt="帮我优化需求",
+            optimized_prompt="请将需求整理清楚并输出结果。",
+            mode="basic",
+            task_type="simple_task",
+        )
+        metrics = RuleBasedEvaluator().evaluate(context)
+
+        result = LLMJudgeEvaluator().evaluate(context, metrics, None, 70)
+
+        self.assertEqual(result.judge_source, "fallback")
+        self.assertGreaterEqual(result.judge_score, 0)
+
+    def test_optimize_api_response_does_not_evaluate_by_default(self):
+        response = optimize(OptimizeRequest(raw_prompt="帮我优化需求"))
+
+        self.assertIsNone(response.evaluation)
+        self.assertIn("【优化后提示词】", response.full_text)
+        self.assertNotIn("质量评估", response.full_text)
+
+    def test_evaluate_endpoint_returns_rule_based_analysis(self):
+        response = evaluate(
+            EvaluationRequest(
+                raw_prompt="帮我优化需求",
+                optimized_prompt="请将需求整理为清晰、可执行的任务，并输出 Markdown 列表。",
+                mode="basic",
+                task_type="simple_task",
+            )
+        )
+
+        self.assertEqual(response.evaluator_mode, "rule_embedding_judge")
+        self.assertIn("rule_based", response.evaluators)
+        self.assertIn("embedding_semantic", response.evaluators)
+        self.assertIn("llm_judge", response.evaluators)
+        self.assertGreater(response.overall_score, 0)
+        self.assertEqual(response.extension_status["llm_judge"], "fallback")
+        self.assertEqual(response.extension_status["embedding_semantic"], "active_local")
+        self.assertIsNotNone(response.semantic_findings)
+        self.assertIsNotNone(response.judge_result)
+        self.assertIsNotNone(response.final_score)
+        self.assertIn("similarity_score", response.semantic_findings.judge_context)
+
+    def test_evaluate_rule_only_skips_embedding_and_judge(self):
+        response = evaluate(
+            EvaluationRequest(
+                raw_prompt="帮我优化需求",
+                optimized_prompt="请将需求整理为清晰、可执行的任务，并输出 Markdown 列表。",
+                mode="basic",
+                task_type="simple_task",
+                evaluator_mode="rule_only",
+            )
+        )
+
+        self.assertEqual(response.evaluator_mode, "rule_only")
+        self.assertTrue(response.metrics)
+        self.assertIsNone(response.semantic_findings)
+        self.assertIsNone(response.judge_result)
+        self.assertEqual(response.extension_status["rule_based"], "active")
+        self.assertEqual(response.extension_status["embedding_semantic"], "skipped")
+
+    def test_evaluate_embedding_only_skips_rule_and_judge(self):
+        response = evaluate(
+            EvaluationRequest(
+                raw_prompt="请根据 Word 模板整理报告，保持原有格式。",
+                optimized_prompt="请整理 Word 报告并保持模板格式。",
+                mode="basic",
+                task_type="document_task",
+                evaluator_mode="embedding_only",
+            )
+        )
+
+        self.assertEqual(response.evaluator_mode, "embedding_only")
+        self.assertEqual(response.metrics, [])
+        self.assertEqual(response.overall_score, 0)
+        self.assertIsNotNone(response.semantic_findings)
+        self.assertIsNone(response.judge_result)
+        self.assertEqual(response.extension_status["rule_based"], "skipped")
+
+    def test_evaluate_rule_embedding_skips_judge(self):
+        response = evaluate(
+            EvaluationRequest(
+                raw_prompt="请拆成阶段、步骤、交付物和验收标准",
+                optimized_prompt="请输出阶段计划，每个阶段包含关键步骤、交付物和验收标准。",
+                mode="planning",
+                task_type="structured_task",
+                evaluator_mode="rule_embedding",
+            )
+        )
+
+        self.assertEqual(response.evaluator_mode, "rule_embedding")
+        self.assertTrue(response.metrics)
+        self.assertIsNotNone(response.semantic_findings)
+        self.assertIsNone(response.judge_result)
+        self.assertEqual(response.extension_status["llm_judge"], "skipped")
+
+    def test_score_aggregator_caps_high_semantic_risk(self):
+        response = evaluate(
+            EvaluationRequest(
+                raw_prompt="请根据 Word 模板整理报告，保持原有格式。",
+                optimized_prompt="请写一首关于夏天旅行的短诗，并使用轻松语气。",
+                mode="basic",
+                task_type="document_task",
+                evaluator_mode="rule_embedding_judge",
+            )
+        )
+
+        self.assertEqual(response.semantic_findings.risk_level, "high")
+        self.assertLessEqual(response.final_score, 60)
+        self.assertTrue(response.calibration_notes)
 
     def test_invalid_numeric_llm_config_raises_client_error(self):
         with patch.dict(

@@ -10,8 +10,8 @@ class ResolvedMode:
 
     Attributes:
         mode: Canonical optimization mode used for prompt template selection.
-        task_type: Internal task type used by response display and optional
-        model routing. It is not used for prompt template composition.
+        task_type: Internal task type used by model routing and future template
+        enhancement. It is not required to match a frontend option.
     """
 
     mode: str
@@ -33,19 +33,22 @@ class IModeDetector(Protocol):
 
 
 class ManualModeDetector:
-    """Resolve optimization modes through a single mode-based route.
+    """Resolve optimization modes without introducing complex classification.
 
     Args:
-        raw_prompt: Used only when the selected mode is ``auto``.
+        raw_prompt: Passed to ``detect`` for lightweight keyword-based internal
+        task type detection.
         requested_mode: Frontend-selected optimization mode.
 
     Returns:
         ResolvedMode: Normalized mode plus internal task type.
 
     Notes:
-        Frontend choices stay focused on optimization style. Non-auto modes are
-        never changed by raw prompt classification.
+        Frontend choices stay focused on optimization style. Engineering and
+        document task labels remain internal so they can enhance prompts later
+        without increasing user selection cost.
     """
+    
 
     MODE_ALIASES = {
         "concise": "basic",
@@ -68,8 +71,8 @@ class ManualModeDetector:
             requested_mode: Raw mode value from the request body.
 
         Returns:
-            ResolvedMode: Canonical mode and task type. Only ``mode`` selects
-            the prompt template.
+            ResolvedMode: Canonical mode and task type for downstream template
+            selection and model routing.
         """
         raw_mode = (requested_mode or "auto").strip().lower() or "auto"
         mode = self.MODE_ALIASES.get(raw_mode, raw_mode)

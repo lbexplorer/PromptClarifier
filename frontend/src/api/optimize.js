@@ -25,6 +25,32 @@ export async function optimizePrompt(payload) {
 }
 
 /**
+ * Analyze an optimized prompt without running optimization again.
+ *
+ * @param {{raw_prompt: string, optimized_prompt: string, mode: string, task_type: string, evaluator_mode?: string}} payload
+ * - Original and optimized prompt context for the rule-based evaluator.
+ * @returns {Promise<object>} Parsed PromptEvaluation returned by /api/evaluate.
+ * @throws {Error} Throws the backend error detail when the request fails.
+ */
+export async function evaluatePrompt(payload) {
+  const response = await fetch("/api/evaluate", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.detail || "提示词分析失败");
+  }
+
+  return data;
+}
+
+/**
  * Request a prompt construction trace without invoking the model.
  *
  * @param {{raw_prompt: string, mode: string}} payload - Raw prompt text and the

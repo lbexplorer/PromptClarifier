@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { debugPromptMessages, optimizePrompt } from "./api/optimize.js";
+import { debugPromptMessages, evaluatePrompt, optimizePrompt } from "./api/optimize.js";
 import DebugPanel from "./components/DebugPanel.jsx";
 import FeatureNav from "./components/FeatureNav.jsx";
 import HistoryPanel from "./components/HistoryPanel.jsx";
@@ -37,8 +37,10 @@ export default function App() {
   const [historyQuery, setHistoryQuery] = useState("");
   const [error, setError] = useState("");
   const [copiedLabel, setCopiedLabel] = useState("");
+  const [evaluatorMode, setEvaluatorMode] = useState("rule_embedding_judge");
   const [isLoading, setIsLoading] = useState(false);
   const [isDebugLoading, setIsDebugLoading] = useState(false);
+  const [isEvaluationLoading, setIsEvaluationLoading] = useState(false);
 
   useEffect(() => {
     saveHistoryRecords(historyRecords);
@@ -102,6 +104,43 @@ export default function App() {
     window.setTimeout(() => setCopiedLabel(""), 1600);
   }
 
+  async function handleAnalyzePrompt() {
+    setError("");
+    setCopiedLabel("");
+
+    if (!result?.optimized_prompt) {
+      setError("请先完成一次提示词优化。");
+      return;
+    }
+
+    setIsEvaluationLoading(true);
+    try {
+      const evaluation = await evaluatePrompt({
+        raw_prompt: rawPrompt,
+        optimized_prompt: result.optimized_prompt,
+        mode: result.mode || mode,
+        task_type: result.task_type || currentRecord?.taskType || "simple_task",
+        evaluator_mode: evaluatorMode,
+      });
+      const updatedResult = { ...result, evaluation };
+
+      setResult(updatedResult);
+      if (currentRecord) {
+        const updatedRecords = updateHistoryRecord(historyRecords, currentRecord.id, { evaluation });
+        setHistoryRecords(updatedRecords);
+        const updatedRecord = { ...currentRecord, evaluation };
+        setCurrentRecord(updatedRecord);
+        if (sourceRecord?.id === currentRecord.id) {
+          setSourceRecord(updatedRecord);
+        }
+      }
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setIsEvaluationLoading(false);
+    }
+  }
+
   async function handleDebugMessages() {
     setError("");
     setCopiedLabel("");
@@ -139,6 +178,7 @@ export default function App() {
     setResult(recordToResult(record));
     setCurrentRecord(record);
     setSourceRecord(record);
+    setEvaluatorMode(record.evaluation?.evaluator_mode || "rule_embedding_judge");
     setCopiedLabel("");
     setError("");
     setActiveView("workspace");
@@ -233,7 +273,11 @@ export default function App() {
           currentRecord={currentRecord}
           onReoptimize={() => handleOptimize({ sourceRecord: currentRecord })}
           onFeedback={handleFeedback}
+          onAnalyze={handleAnalyzePrompt}
+          evaluatorMode={evaluatorMode}
+          onEvaluatorModeChange={setEvaluatorMode}
           isLoading={isLoading}
+          isEvaluationLoading={isEvaluationLoading}
         />
       </div>
     );

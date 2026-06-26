@@ -39,6 +39,7 @@ export function createHistoryRecord({ rawPrompt, requestedMode, response, existi
       confirmed: Array.isArray(clarification.confirmed) ? clarification.confirmed : [],
       missing: Array.isArray(clarification.missing) ? clarification.missing : [],
     },
+    evaluation: response?.evaluation || null,
     requestedMode,
     resolvedMode: response?.mode || requestedMode,
     taskType: response?.task_type || "",
@@ -61,6 +62,7 @@ export function recordToResult(record) {
     optimized_prompt: record.optimizedPrompt,
     clarification: record.clarification,
     full_text: record.fullText,
+    evaluation: record.evaluation || null,
   };
 }
 
@@ -82,6 +84,26 @@ export function filterHistoryRecords(records, query) {
       record.requestedMode,
       record.resolvedMode,
       record.taskType,
+      record.evaluation?.evaluator_mode,
+      record.evaluation?.summary,
+      record.evaluation?.final_score,
+      record.evaluation?.final_level,
+      ...(record.evaluation?.calibration_notes || []),
+      record.evaluation?.judge_result?.judge_source,
+      record.evaluation?.judge_result?.verdict,
+      record.evaluation?.judge_result?.explanation,
+      ...(record.evaluation?.judge_result?.suggestions || []),
+      ...(record.evaluation?.judge_result?.risk_flags || []),
+      ...(record.evaluation?.metrics || []).flatMap((metric) => [
+        metric.label,
+        ...(metric.evidence || []),
+        ...(metric.suggestions || []),
+      ]),
+      record.evaluation?.semantic_findings?.predicted_task_type,
+      record.evaluation?.semantic_findings?.risk_level,
+      ...(record.evaluation?.semantic_findings?.risk_reasons || []),
+      ...(record.evaluation?.semantic_findings?.judge_context?.raw_signals || []),
+      ...(record.evaluation?.semantic_findings?.judge_context?.optimized_signals || []),
     ]
       .filter(Boolean)
       .some((value) => String(value).toLowerCase().includes(normalizedQuery)),
