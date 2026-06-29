@@ -1,15 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { fetchHistoryRecords, persistHistoryRecords } from "./api/history.js";
 import { debugPromptMessages, evaluatePrompt, optimizePrompt } from "./api/optimize.js";
 import DebugPanel from "./components/DebugPanel.jsx";
 import FeatureNav from "./components/FeatureNav.jsx";
 import HistoryPanel from "./components/HistoryPanel.jsx";
+import Icon from "./components/Icon.jsx";
 import ModeSelector from "./components/ModeSelector.jsx";
 import PlaceholderPanel from "./components/PlaceholderPanel.jsx";
+import PromptComparePanel from "./components/PromptComparePanel.jsx";
 import PromptInput from "./components/PromptInput.jsx";
 import ResultPanel from "./components/ResultPanel.jsx";
 import {
   createHistoryRecord,
   loadHistoryRecords,
+  mergeHistoryRecords,
   recordToResult,
   saveHistoryRecords,
   updateHistoryRecord,
@@ -26,6 +30,7 @@ import {
  * result rendering stay in separate modules so they can evolve independently.
  */
 export default function App() {
+  const workspaceRef = useRef(null);
   const [rawPrompt, setRawPrompt] = useState("");
   const [mode, setMode] = useState("auto");
   const [result, setResult] = useState(null);
@@ -33,18 +38,62 @@ export default function App() {
   const [currentRecord, setCurrentRecord] = useState(null);
   const [sourceRecord, setSourceRecord] = useState(null);
   const [historyRecords, setHistoryRecords] = useState(() => loadHistoryRecords());
+  const historyRecordsRef = useRef(historyRecords);
   const [activeView, setActiveView] = useState("workspace");
   const [historyQuery, setHistoryQuery] = useState("");
   const [error, setError] = useState("");
   const [copiedLabel, setCopiedLabel] = useState("");
   const [evaluatorMode, setEvaluatorMode] = useState("rule_embedding_judge");
+  const [resultActiveTab, setResultActiveTab] = useState("result");
   const [isLoading, setIsLoading] = useState(false);
   const [isDebugLoading, setIsDebugLoading] = useState(false);
   const [isEvaluationLoading, setIsEvaluationLoading] = useState(false);
+  const [isHistoryHydrated, setIsHistoryHydrated] = useState(false);
+  const [leftPanePercent, setLeftPanePercent] = useState(42);
 
   useEffect(() => {
-    saveHistoryRecords(historyRecords);
+    historyRecordsRef.current = historyRecords;
   }, [historyRecords]);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function hydrateHistory() {
+      try {
+        const persistedRecords = await fetchHistoryRecords();
+        if (isCancelled) {
+          return;
+        }
+
+        const mergedRecords = mergeHistoryRecords(historyRecordsRef.current, persistedRecords);
+        setHistoryRecords(mergedRecords);
+        saveHistoryRecords(mergedRecords);
+      } catch (historyError) {
+        console.warn("历史记录持久化读取失败，已使用浏览器缓存。", historyError);
+      } finally {
+        if (!isCancelled) {
+          setIsHistoryHydrated(true);
+        }
+      }
+    }
+
+    hydrateHistory();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isHistoryHydrated) {
+      return;
+    }
+
+    saveHistoryRecords(historyRecords);
+    persistHistoryRecords(historyRecords).catch((historyError) => {
+      console.warn("历史记录持久化保存失败，已保留浏览器缓存。", historyError);
+    });
+  }, [historyRecords, isHistoryHydrated]);
 
   /**
    * Validate input and call the optimize API.
@@ -61,23 +110,34 @@ export default function App() {
     setError("");
     setCopiedLabel("");
 
-    if (!rawPrompt.trim()) {
+    const focusItems = Array.isArray(options.focusItems) ? options.focusItems.filter(Boolean) : [];
+    const customFocus = options.customFocus?.trim();
+    const focusLines = [...focusItems, customFocus].filter(Boolean);
+    const promptForRequest = focusLines.length
+      ? `${rawPrompt.trim()}\n\n下一轮优化关注点：\n${focusLines.map((item) => `- ${item}`).join("\n")}`
+      : rawPrompt;
+
+    if (!promptForRequest.trim()) {
       setError("请先输入原始需求。");
       return;
     }
 
     setIsLoading(true);
     try {
-      const data = await optimizePrompt({ raw_prompt: rawPrompt, mode });
+      const data = await optimizePrompt({ raw_prompt: promptForRequest, mode });
       const newRecord = createHistoryRecord({
-        rawPrompt,
+        rawPrompt: promptForRequest,
         requestedMode: mode,
         response: data,
         existingRecords: historyRecords,
         sourceRecord: options.sourceRecord || sourceRecord,
       });
 
+      if (promptForRequest !== rawPrompt) {
+        setRawPrompt(promptForRequest);
+      }
       setResult(data);
+      setResultActiveTab("result");
       setCurrentRecord(newRecord);
       setSourceRecord(newRecord);
       setHistoryRecords((records) => [newRecord, ...records]);
@@ -104,7 +164,7 @@ export default function App() {
     window.setTimeout(() => setCopiedLabel(""), 1600);
   }
 
-  async function handleAnalyzePrompt() {
+  async function handleAnalyzePrompt(nextEvaluatorMode = evaluatorMode) {
     setError("");
     setCopiedLabel("");
 
@@ -120,7 +180,7 @@ export default function App() {
         optimized_prompt: result.optimized_prompt,
         mode: result.mode || mode,
         task_type: result.task_type || currentRecord?.taskType || "simple_task",
-        evaluator_mode: evaluatorMode,
+        evaluator_mode: nextEvaluatorMode,
       });
       const updatedResult = { ...result, evaluation };
 
@@ -179,6 +239,7 @@ export default function App() {
     setCurrentRecord(record);
     setSourceRecord(record);
     setEvaluatorMode(record.evaluation?.evaluator_mode || "rule_embedding_judge");
+    setResultActiveTab(record.evaluation ? "analysis" : "result");
     setCopiedLabel("");
     setError("");
     setActiveView("workspace");
@@ -214,6 +275,54 @@ export default function App() {
     setError("");
   }
 
+  function updateWorkspaceSplit(clientX) {
+    const workspace = workspaceRef.current;
+    if (!workspace) {
+      return;
+    }
+
+    const rect = workspace.getBoundingClientRect();
+    const minLeft = 360;
+    const minRight = 520;
+    const minPercent = Math.min(48, (minLeft / rect.width) * 100);
+    const maxPercent = Math.max(minPercent, 100 - (minRight / rect.width) * 100);
+    const nextPercent = ((clientX - rect.left) / rect.width) * 100;
+
+    setLeftPanePercent(Math.min(maxPercent, Math.max(minPercent, nextPercent)));
+  }
+
+  function handleSplitterPointerDown(event) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    updateWorkspaceSplit(event.clientX);
+
+    function handlePointerMove(moveEvent) {
+      updateWorkspaceSplit(moveEvent.clientX);
+    }
+
+    function handlePointerUp() {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      document.body.classList.remove("is-resizing-workspace");
+    }
+
+    document.body.classList.add("is-resizing-workspace");
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp, { once: true });
+  }
+
+  function handleSplitterKeyDown(event) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+      return;
+    }
+
+    event.preventDefault();
+    setLeftPanePercent((currentPercent) => {
+      const delta = event.key === "ArrowLeft" ? -2 : 2;
+      return Math.min(58, Math.max(32, currentPercent + delta));
+    });
+  }
+
   function renderActiveView() {
     if (activeView === "history") {
       return (
@@ -238,44 +347,80 @@ export default function App() {
       return <PlaceholderPanel view={activeView} onBack={() => setActiveView("workspace")} />;
     }
 
+    const isAnalysisCompareMode = resultActiveTab === "analysis" && result?.optimized_prompt;
+
     return (
-      <div className="workspace">
-        <section className="input-panel">
-          <PromptInput value={rawPrompt} onChange={setRawPrompt} />
-          <div className="settings-panel" aria-label="优化设置">
-            <div className="settings-heading">
-              <span className="section-icon" aria-hidden="true">⌁</span>
-              <h2>优化设置</h2>
+      <div
+        className={`workspace${isAnalysisCompareMode ? " is-analysis-compare-mode" : ""}`}
+        ref={workspaceRef}
+        style={{ "--left-pane-percent": `${leftPanePercent}%` }}
+      >
+        {isAnalysisCompareMode ? (
+          <PromptComparePanel rawPrompt={rawPrompt} optimizedPrompt={result.optimized_prompt} model={result.model} />
+        ) : (
+          <section className="input-panel">
+            <PromptInput value={rawPrompt} onChange={setRawPrompt} />
+            <div className="settings-panel" aria-label="工作流控制条">
+              <div className="control-row">
+                <span className="control-label">
+                  <Icon name="cpu" size={15} />
+                  模型
+                </span>
+                <select className="model-select" value={result?.model || "DeepSeek V4 Flash"} onChange={() => {}}>
+                  <option value={result?.model || "DeepSeek V4 Flash"}>{result?.model || "DeepSeek V4 Flash"}</option>
+                </select>
+              </div>
+              <div className="control-row">
+                <span className="control-label" id="mode-selector-label">
+                  <Icon name="sliders" size={15} />
+                  优化策略
+                </span>
+                <ModeSelector value={mode} onChange={setMode} />
+              </div>
             </div>
-            <ModeSelector value={mode} onChange={setMode} />
-          </div>
-          <div className="controls">
-            <button type="button" className="primary-button" onClick={() => handleOptimize()} disabled={isLoading}>
-              <span aria-hidden="true">✦</span>
-              {isLoading ? "优化中..." : "开始优化"}
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={handleDebugMessages}
-              disabled={isDebugLoading || isLoading}
-            >
-              {isDebugLoading ? "分析中..." : "提示词构建调试"}
-            </button>
-          </div>
-          {error && <div className="error-message">{error}</div>}
-        </section>
+            <div className="controls">
+              <button type="button" className="primary-button" onClick={() => handleOptimize()} disabled={isLoading}>
+                <Icon name="sparkles" size={17} />
+                {isLoading ? "优化中..." : "开始优化"}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={handleDebugMessages}
+                disabled={isDebugLoading || isLoading}
+              >
+                <Icon name={isDebugLoading ? "play" : "terminal"} size={17} />
+                {isDebugLoading ? "分析中..." : "提示词构建调试"}
+              </button>
+            </div>
+            {error && <div className="error-message">{error}</div>}
+          </section>
+        )}
+
+        <div
+          className="workspace-splitter"
+          role="separator"
+          aria-label="调整输入区和结果区宽度"
+          aria-orientation="vertical"
+          aria-valuemin={32}
+          aria-valuemax={58}
+          aria-valuenow={Math.round(leftPanePercent)}
+          tabIndex={0}
+          onPointerDown={handleSplitterPointerDown}
+          onKeyDown={handleSplitterKeyDown}
+        />
 
         <ResultPanel
           result={result}
           copiedLabel={copiedLabel}
           onCopied={handleCopied}
           currentRecord={currentRecord}
-          onReoptimize={() => handleOptimize({ sourceRecord: currentRecord })}
+          onReoptimize={(nextFocus) => handleOptimize({ sourceRecord: currentRecord, ...nextFocus })}
           onFeedback={handleFeedback}
           onAnalyze={handleAnalyzePrompt}
           evaluatorMode={evaluatorMode}
           onEvaluatorModeChange={setEvaluatorMode}
+          onActiveTabChange={setResultActiveTab}
           isLoading={isLoading}
           isEvaluationLoading={isEvaluationLoading}
         />

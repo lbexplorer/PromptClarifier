@@ -1,7 +1,9 @@
 import json
 import os
 import re
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -15,6 +17,7 @@ from app.services.llm_client import (
     generate_llm_result,
     generate_mock_result,
 )
+from app.services.history_store import load_history_records, save_history_records
 from app.services.mode_detector import ManualModeDetector
 from app.services.prompt_templates import load_prompt_template, load_user_runtime_prompt
 from app.services.prompt_evaluation import (
@@ -51,6 +54,24 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertIn("【优化后提示词】", response.full_text)
         self.assertIn("【需求澄清】", response.full_text)
         self.assertIsNone(response.evaluation)
+
+    def test_history_store_persists_records_to_json_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            history_file = Path(temp_dir) / "history.json"
+            records = [
+                {
+                    "id": "record-1",
+                    "rawPrompt": "帮我优化需求",
+                    "optimizedPrompt": "请清晰整理需求。",
+                    "createdAt": "2026-06-26T10:00:00.000Z",
+                }
+            ]
+
+            saved_records = save_history_records(records, history_file)
+            loaded_records = load_history_records(history_file)
+
+        self.assertEqual(saved_records, records)
+        self.assertEqual(loaded_records, records)
 
     def test_professional_mode_keeps_prompt_mode_and_detects_task_type(self):
         request = OptimizeRequest(raw_prompt="帮我写一段说明", mode="professional")

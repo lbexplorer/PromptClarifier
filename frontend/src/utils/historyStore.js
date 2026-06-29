@@ -136,6 +136,18 @@ export function sortHistoryRecords(records) {
   return [...records].sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
 }
 
+export function mergeHistoryRecords(localRecords = [], persistedRecords = []) {
+  const recordsById = new Map();
+
+  [...persistedRecords, ...localRecords].forEach((record) => {
+    if (record?.id) {
+      recordsById.set(record.id, record);
+    }
+  });
+
+  return sortHistoryRecords([...recordsById.values()]);
+}
+
 export function groupHistoryRecords(records) {
   const groupsByKey = new Map();
 

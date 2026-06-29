@@ -4,6 +4,7 @@ import {
   filterHistoryRecords,
   getNextVersion,
   groupHistoryRecords,
+  mergeHistoryRecords,
   recordToResult,
   updateHistoryRecord,
 } from "./historyStore.js";
@@ -154,3 +155,17 @@ const filteredGroups = groupHistoryRecords(filterHistoryRecords([firstRecord, se
 assert.equal(filteredGroups.length, 1);
 assert.equal(filteredGroups[0].versions.length, 1);
 assert.equal(filteredGroups[0].versions[0].id, secondRecord.id);
+
+const mergedRecords = mergeHistoryRecords([firstRecord], [secondRecord, unrelatedRecord]);
+
+assert.equal(mergedRecords.length, 3);
+assert.deepEqual(
+  mergedRecords.map((record) => record.id),
+  [unrelatedRecord.id, secondRecord.id, firstRecord.id],
+);
+
+const locallyUpdatedRecord = { ...firstRecord, copied: true };
+const mergedWithLocalPreference = mergeHistoryRecords([locallyUpdatedRecord], [firstRecord]);
+
+assert.equal(mergedWithLocalPreference.length, 1);
+assert.equal(mergedWithLocalPreference[0].copied, true);

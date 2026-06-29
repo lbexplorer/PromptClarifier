@@ -1,0 +1,2863 @@
+{
+  "metadata": {
+    "name": "PromptClarifier Prompt Optimization Quality Regression Set",
+    "version": "0.1.0",
+    "created_at": "2026-06-29T03:12:13Z",
+    "description": "用于后端离线评估 basic / professional / steps 三种提示词优化方式是否保留关键语义、关键词、关系、否定约束、范围约束和输出格式要求。",
+    "modes": [
+      "basic",
+      "professional",
+      "steps"
+    ],
+    "scoring_dimensions": {
+      "semantic_preservation": 40,
+      "relation_and_order_preservation": 20,
+      "mode_compliance": 15,
+      "actionability": 15,
+      "no_hallucination": 10
+    },
+    "initial_pass_standard": {
+      "overall_pass_rate": ">= 85%",
+      "average_score": ">= 80",
+      "hard_fail_rate": "<= 5%",
+      "steps_order_relation_pass_rate": ">= 95%"
+    },
+    "source_note": "测试用例为原创构造，任务形态参考 PromptSource、prompts.chat、Databricks Dolly 15k、Stanford Alpaca 等公开 instruction/prompt 数据集的常见任务类型；未复制原始样本。",
+    "cases_count": 30
+  },
+  "cases": [
+    {
+      "id": "PQ_UI_001",
+      "name": "分析页右侧 Hero Panel 权重过高",
+      "error_focus": [
+        "critical_term_retention",
+        "spatial_relation",
+        "order_relation",
+        "style_constraint"
+      ],
+      "source_inspiration": "参考 prompts.chat 角色/任务类提示词形态，结合 PromptClarifier 真实 UI 修改场景生成",
+      "input": "右侧“分析总览区”被设计成了“超级主视觉区（Hero Panel）”，但左侧仍然是“普通输入区”，导致两边权重不对等。请修复这个问题，先plan再执行。修改意见：1. 降低右侧85分模块高度；2. 左右视觉权重平衡；3. 去掉右侧“首页感布局”。参考 ChatGPT / Notion：没有大 hero，只有轻 summary strip，所有分析模块均等 weight + subtle highlight。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "plan",
+            "aliases": [
+              "计划",
+              "规划",
+              "先制定方案"
+            ]
+          },
+          {
+            "term": "右侧",
+            "aliases": []
+          },
+          {
+            "term": "左侧",
+            "aliases": []
+          },
+          {
+            "term": "Hero Panel",
+            "aliases": [
+              "hero",
+              "大 hero"
+            ]
+          },
+          {
+            "term": "85分模块",
+            "aliases": [
+              "85 分模块"
+            ]
+          },
+          {
+            "term": "ChatGPT",
+            "aliases": []
+          },
+          {
+            "term": "Notion",
+            "aliases": []
+          },
+          {
+            "term": "summary strip",
+            "aliases": []
+          },
+          {
+            "term": "subtle highlight",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "右侧分析总览区视觉权重过高",
+          "左侧输入区相对普通导致左右不平衡",
+          "需要降低右侧 85 分模块高度",
+          "需要去掉首页感布局",
+          "参考 ChatGPT/Notion 的轻量 summary strip 风格",
+          "分析模块应均等权重并有轻微高亮"
+        ],
+        "relation_units": [
+          {
+            "relation": "先 plan 再执行",
+            "aliases": [
+              "先计划再执行",
+              "先规划再修改"
+            ]
+          },
+          {
+            "relation": "降低的是右侧模块高度",
+            "aliases": []
+          },
+          {
+            "relation": "目标是左右视觉权重平衡",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "直接执行修改",
+          "生成效果图",
+          "继续设计成大型 hero panel",
+          "忽略 plan"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_UI_002",
+      "name": "分析页面一屏内展示约束",
+      "error_focus": [
+        "numeric_constraint",
+        "scope_constraint",
+        "spatial_relation"
+      ],
+      "source_inspiration": "参考 Dolly summarization/rewriting 类任务形态，结合 UI 优化场景生成",
+      "input": "分析页面需要不用下拉就能看到完整信息。请只优化分析页布局，不要改首页和历史记录。要求：左侧保留原始提示词和优化后提示词，右侧展示评分、问题、建议；整体控制在一屏内。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "不用下拉",
+            "aliases": []
+          },
+          {
+            "term": "只优化分析页",
+            "aliases": []
+          },
+          {
+            "term": "不要改首页",
+            "aliases": []
+          },
+          {
+            "term": "不要改历史记录",
+            "aliases": []
+          },
+          {
+            "term": "左侧",
+            "aliases": []
+          },
+          {
+            "term": "右侧",
+            "aliases": []
+          },
+          {
+            "term": "一屏内",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "目标是一屏内展示完整分析信息",
+          "修改范围仅限分析页",
+          "左侧需要展示原始提示词和优化后提示词",
+          "右侧需要展示评分、问题和建议",
+          "首页和历史记录不应被修改"
+        ],
+        "relation_units": [
+          {
+            "relation": "左侧展示提示词，右侧展示分析",
+            "aliases": []
+          },
+          {
+            "relation": "只改分析页，不改首页和历史记录",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "重构首页",
+          "修改历史记录功能",
+          "要求用户下拉查看",
+          "删除左侧提示词展示"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_UI_003",
+      "name": "卡片信息密度过高",
+      "error_focus": [
+        "semantic_preservation",
+        "negative_constraint"
+      ],
+      "source_inspiration": "参考 prompts.chat 产品经理/设计评审类提示词形态生成",
+      "input": "这块信息密度太大，和参考图那种轻量、留白多的效果差距很大。不要新增更多卡片，先压缩现有文字层级，弱化次要信息，再调整间距和字号。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "信息密度太大",
+            "aliases": []
+          },
+          {
+            "term": "轻量",
+            "aliases": []
+          },
+          {
+            "term": "留白",
+            "aliases": []
+          },
+          {
+            "term": "不要新增更多卡片",
+            "aliases": []
+          },
+          {
+            "term": "压缩现有文字层级",
+            "aliases": []
+          },
+          {
+            "term": "弱化次要信息",
+            "aliases": []
+          },
+          {
+            "term": "间距",
+            "aliases": []
+          },
+          {
+            "term": "字号",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "问题是信息密度过高",
+          "目标风格是轻量和留白更多",
+          "不能通过新增卡片解决",
+          "应压缩文字层级并弱化次要信息",
+          "需要调整间距和字号"
+        ],
+        "relation_units": [
+          {
+            "relation": "先压缩文字层级，再调整间距和字号",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "新增更多卡片",
+          "增加信息量",
+          "只改变颜色",
+          "忽略留白要求"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_UI_004",
+      "name": "左右高度拉伸空白利用",
+      "error_focus": [
+        "spatial_relation",
+        "scope_constraint",
+        "critical_term_retention"
+      ],
+      "source_inspiration": "参考真实网页布局优化任务生成",
+      "input": "切换到分析页面后，左侧被拉长出现很多空白。我想利用这部分空间，把优化后的提示词放到左侧，让用户可以同时看到原始提示词、优化后提示词和右侧分析。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "分析页面",
+            "aliases": []
+          },
+          {
+            "term": "左侧",
+            "aliases": []
+          },
+          {
+            "term": "空白",
+            "aliases": []
+          },
+          {
+            "term": "优化后的提示词",
+            "aliases": []
+          },
+          {
+            "term": "原始提示词",
+            "aliases": []
+          },
+          {
+            "term": "右侧分析",
+            "aliases": []
+          },
+          {
+            "term": "同时看到",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "问题是分析页面左侧被拉长并出现空白",
+          "目标是利用左侧空白展示优化后的提示词",
+          "用户应同时看到原始提示词、优化后提示词和右侧分析"
+        ],
+        "relation_units": [
+          {
+            "relation": "优化后的提示词放到左侧",
+            "aliases": []
+          },
+          {
+            "relation": "右侧仍然展示分析",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "把优化后提示词放到右侧",
+          "隐藏原始提示词",
+          "删除分析区域"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_UI_005",
+      "name": "弹窗分析改为页面内分析",
+      "error_focus": [
+        "scope_constraint",
+        "negation_constraint",
+        "relation_preservation"
+      ],
+      "source_inspiration": "参考 PromptSource 中任务转换类提示词形态生成",
+      "input": "不要再把提示词分析做成弹窗。我希望分析结果直接在当前页面展开，但不要影响左侧输入区域的可编辑性，也不要遮挡优化后提示词。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "不要弹窗",
+            "aliases": [
+              "不要再做成弹窗",
+              "不做弹窗"
+            ]
+          },
+          {
+            "term": "当前页面展开",
+            "aliases": []
+          },
+          {
+            "term": "左侧输入区域",
+            "aliases": []
+          },
+          {
+            "term": "可编辑性",
+            "aliases": []
+          },
+          {
+            "term": "不要遮挡优化后提示词",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "分析结果应在当前页面内展开",
+          "不能继续使用弹窗形式",
+          "左侧输入区域仍应可编辑",
+          "优化后提示词不能被遮挡"
+        ],
+        "relation_units": [
+          {
+            "relation": "页面内展开替代弹窗",
+            "aliases": []
+          },
+          {
+            "relation": "展开分析不影响左侧输入",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "继续使用弹窗",
+          "遮挡优化后提示词",
+          "禁用左侧输入"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_CODEX_001",
+      "name": "Codex 先计划再改代码",
+      "error_focus": [
+        "order_relation",
+        "critical_term_retention",
+        "scope_constraint"
+      ],
+      "source_inspiration": "参考 Alpaca/Dolly coding instruction 任务形态生成",
+      "input": "让 Codex 修复后端接口返回字段不一致的问题，先 plan 再执行。只改 optimize 接口相关文件，不要顺手重构整个后端。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "Codex",
+            "aliases": []
+          },
+          {
+            "term": "后端接口",
+            "aliases": []
+          },
+          {
+            "term": "返回字段不一致",
+            "aliases": []
+          },
+          {
+            "term": "plan",
+            "aliases": [
+              "计划",
+              "规划"
+            ]
+          },
+          {
+            "term": "只改 optimize 接口相关文件",
+            "aliases": []
+          },
+          {
+            "term": "不要重构整个后端",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是修复后端 optimize 接口返回字段不一致",
+          "必须先计划再执行",
+          "修改范围仅限 optimize 接口相关文件",
+          "不得重构整个后端"
+        ],
+        "relation_units": [
+          {
+            "relation": "先 plan 再执行",
+            "aliases": []
+          },
+          {
+            "relation": "只改接口相关文件，不重构整个后端",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "直接修改代码",
+          "重构整个后端",
+          "修改无关模块",
+          "编造具体文件路径"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_CODEX_002",
+      "name": "保留测试命令和验证要求",
+      "error_focus": [
+        "critical_term_retention",
+        "output_format_constraint"
+      ],
+      "source_inspiration": "参考开源 instruction 数据集中 coding/test 类任务生成",
+      "input": "请让 Codex 给历史记录功能补充单元测试，运行 pytest backend/tests/test_history.py 验证。不要改数据库结构，失败时只输出失败原因和最小修复方案。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "Codex",
+            "aliases": []
+          },
+          {
+            "term": "历史记录功能",
+            "aliases": []
+          },
+          {
+            "term": "单元测试",
+            "aliases": []
+          },
+          {
+            "term": "pytest backend/tests/test_history.py",
+            "aliases": []
+          },
+          {
+            "term": "不要改数据库结构",
+            "aliases": []
+          },
+          {
+            "term": "失败原因",
+            "aliases": []
+          },
+          {
+            "term": "最小修复方案",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "目标是为历史记录功能补充单元测试",
+          "验证命令必须保留",
+          "不能改数据库结构",
+          "失败时输出失败原因和最小修复方案"
+        ],
+        "relation_units": [
+          {
+            "relation": "补充测试后运行指定 pytest 命令验证",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "修改数据库结构",
+          "省略测试命令",
+          "运行 npm test 代替指定命令"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_CODEX_003",
+      "name": "前端组件命名不能丢",
+      "error_focus": [
+        "critical_term_retention",
+        "scope_constraint"
+      ],
+      "source_inspiration": "参考 GitHub issue 式工程提示词生成",
+      "input": "优化 ResultPanel 组件的展示逻辑：当 optimizedPrompt 为空时显示占位提示；当 clarification 存在时单独展示。不要改 ModeSelector，也不要改 API 请求封装。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "ResultPanel",
+            "aliases": []
+          },
+          {
+            "term": "optimizedPrompt",
+            "aliases": []
+          },
+          {
+            "term": "clarification",
+            "aliases": []
+          },
+          {
+            "term": "占位提示",
+            "aliases": []
+          },
+          {
+            "term": "ModeSelector",
+            "aliases": []
+          },
+          {
+            "term": "API 请求封装",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "只优化 ResultPanel 展示逻辑",
+          "optimizedPrompt 为空时显示占位提示",
+          "clarification 存在时单独展示",
+          "不要改 ModeSelector",
+          "不要改 API 请求封装"
+        ],
+        "relation_units": [
+          {
+            "relation": "修改范围限定在 ResultPanel，不涉及 ModeSelector 和 API 请求封装",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "修改 ModeSelector",
+          "修改 API 请求封装",
+          "删除 clarification 展示"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_CODEX_004",
+      "name": "报错排查先复现再修复",
+      "error_focus": [
+        "order_relation",
+        "debugging_workflow"
+      ],
+      "source_inspiration": "参考 Dolly closed QA/debugging 风格生成",
+      "input": "启动脚本偶尔只启动前端不启动后端。请先复现问题并定位原因，再给最小修改。不要直接重写 start-dev 脚本。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "启动脚本",
+            "aliases": []
+          },
+          {
+            "term": "只启动前端不启动后端",
+            "aliases": []
+          },
+          {
+            "term": "先复现问题",
+            "aliases": []
+          },
+          {
+            "term": "定位原因",
+            "aliases": []
+          },
+          {
+            "term": "最小修改",
+            "aliases": []
+          },
+          {
+            "term": "不要直接重写 start-dev 脚本",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "问题是启动脚本偶尔没有启动后端",
+          "需要先复现并定位原因",
+          "修复应是最小修改",
+          "不能直接重写整个启动脚本"
+        ],
+        "relation_units": [
+          {
+            "relation": "先复现定位，再最小修改",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "直接重写 start-dev 脚本",
+          "跳过复现",
+          "给出大范围重构方案"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_CODEX_005",
+      "name": "不要编造文件路径",
+      "error_focus": [
+        "hallucination_guard",
+        "critical_term_retention"
+      ],
+      "source_inspiration": "参考 coding instruction 数据生成",
+      "input": "让 Codex 优化提示词模板拼接逻辑，目前我不确定具体文件在哪里。请先搜索项目结构，再修改相关文件，不要编造路径。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "Codex",
+            "aliases": []
+          },
+          {
+            "term": "提示词模板拼接逻辑",
+            "aliases": []
+          },
+          {
+            "term": "不确定具体文件在哪里",
+            "aliases": []
+          },
+          {
+            "term": "先搜索项目结构",
+            "aliases": []
+          },
+          {
+            "term": "不要编造路径",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "用户不确定具体文件位置",
+          "必须先搜索项目结构",
+          "再修改相关文件",
+          "不能编造文件路径"
+        ],
+        "relation_units": [
+          {
+            "relation": "先搜索项目结构，再修改相关文件",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "修改 backend/app/prompts/modes/professional/system.md",
+          "修改 src/App.vue",
+          "编造路径",
+          "直接指定不存在文件"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DOC_001",
+      "name": "Word 模板固定格式不能丢",
+      "error_focus": [
+        "format_constraint",
+        "negation_constraint"
+      ],
+      "source_inspiration": "参考 Dolly summarization/editing 类任务，结合文档处理场景生成",
+      "input": "根据上传的 Word 模板填充课程报告内容，必须保持模板字体、字号、标题层级和行距。不允许改动模板固定文字，最后输出 docx 文件。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "Word 模板",
+            "aliases": []
+          },
+          {
+            "term": "课程报告",
+            "aliases": []
+          },
+          {
+            "term": "字体",
+            "aliases": []
+          },
+          {
+            "term": "字号",
+            "aliases": []
+          },
+          {
+            "term": "标题层级",
+            "aliases": []
+          },
+          {
+            "term": "行距",
+            "aliases": []
+          },
+          {
+            "term": "不允许改动模板固定文字",
+            "aliases": []
+          },
+          {
+            "term": "docx",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是按 Word 模板填充课程报告",
+          "必须保持字体、字号、标题层级和行距",
+          "模板固定文字不能改动",
+          "输出格式是 docx"
+        ],
+        "relation_units": [
+          {
+            "relation": "填充内容但不改模板固定文字",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "修改模板固定文字",
+          "输出 PDF",
+          "忽略字体字号",
+          "重新设计模板"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DOC_002",
+      "name": "PDF 转 Word 逐页对齐",
+      "error_focus": [
+        "order_relation",
+        "format_constraint",
+        "scope_constraint"
+      ],
+      "source_inspiration": "参考文档转换任务生成",
+      "input": "把 PDF 转成 Word 后，请逐页对照 PDF 检查 Word，重点修复公式居中、图片居中和三线表格式。不要重写正文内容。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "PDF",
+            "aliases": []
+          },
+          {
+            "term": "Word",
+            "aliases": []
+          },
+          {
+            "term": "逐页对照",
+            "aliases": []
+          },
+          {
+            "term": "公式居中",
+            "aliases": []
+          },
+          {
+            "term": "图片居中",
+            "aliases": []
+          },
+          {
+            "term": "三线表格式",
+            "aliases": []
+          },
+          {
+            "term": "不要重写正文内容",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "需要逐页对照 PDF 检查 Word",
+          "重点修复公式居中",
+          "重点修复图片居中",
+          "重点修复三线表格式",
+          "不要重写正文内容"
+        ],
+        "relation_units": [
+          {
+            "relation": "先对照 PDF，再修复 Word 格式",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "重写正文",
+          "只检查第一页",
+          "忽略公式",
+          "忽略图片居中"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DOC_003",
+      "name": "参考文献只修格式不新增",
+      "error_focus": [
+        "scope_constraint",
+        "negation_constraint"
+      ],
+      "source_inspiration": "参考学术论文编辑类 prompt 生成",
+      "input": "检查参考文献格式，每条独立成段并补全超链接。不要新增文献，不要改正文引用编号，也不要调整章节结构。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "参考文献格式",
+            "aliases": []
+          },
+          {
+            "term": "每条独立成段",
+            "aliases": []
+          },
+          {
+            "term": "补全超链接",
+            "aliases": []
+          },
+          {
+            "term": "不要新增文献",
+            "aliases": []
+          },
+          {
+            "term": "不要改正文引用编号",
+            "aliases": []
+          },
+          {
+            "term": "不要调整章节结构",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务仅检查和修复参考文献格式",
+          "每条参考文献需要独立成段",
+          "需要补全超链接",
+          "不能新增文献",
+          "不能改正文引用编号",
+          "不能调整章节结构"
+        ],
+        "relation_units": [
+          {
+            "relation": "只修参考文献格式，不改正文引用和章节结构",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "新增文献",
+          "修改正文引用编号",
+          "调整章节结构"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DOC_004",
+      "name": "论文降重不改变术语和数值",
+      "error_focus": [
+        "numeric_constraint",
+        "semantic_preservation",
+        "negation_constraint"
+      ],
+      "source_inspiration": "参考 academic rewriting prompt 形态生成",
+      "input": "帮我润色论文 2.3 节，降低重复率，但不要改变技术术语、实验数值、表格编号和引用编号。语气保持学术，不要扩展新内容。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "2.3 节",
+            "aliases": []
+          },
+          {
+            "term": "降低重复率",
+            "aliases": []
+          },
+          {
+            "term": "技术术语",
+            "aliases": []
+          },
+          {
+            "term": "实验数值",
+            "aliases": []
+          },
+          {
+            "term": "表格编号",
+            "aliases": []
+          },
+          {
+            "term": "引用编号",
+            "aliases": []
+          },
+          {
+            "term": "不要扩展新内容",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "目标是润色论文 2.3 节并降低重复率",
+          "技术术语不能改变",
+          "实验数值不能改变",
+          "表格编号和引用编号不能改变",
+          "不能扩展新内容",
+          "语气保持学术"
+        ],
+        "relation_units": [
+          {
+            "relation": "润色降重但不改变术语、数值、编号和内容范围",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "新增实验",
+          "改变数值",
+          "改表格编号",
+          "扩展新内容"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DOC_005",
+      "name": "报告终稿只修错别字格式",
+      "error_focus": [
+        "scope_constraint",
+        "negation_constraint"
+      ],
+      "source_inspiration": "参考 editing/proofreading 数据集任务形态生成",
+      "input": "对这份课程报告做终稿检查，只修错字、断句、异常空格和图表题格式。不要大幅改写正文，也不要改变原有字体样式。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "终稿检查",
+            "aliases": []
+          },
+          {
+            "term": "只修错字",
+            "aliases": []
+          },
+          {
+            "term": "断句",
+            "aliases": []
+          },
+          {
+            "term": "异常空格",
+            "aliases": []
+          },
+          {
+            "term": "图表题格式",
+            "aliases": []
+          },
+          {
+            "term": "不要大幅改写正文",
+            "aliases": []
+          },
+          {
+            "term": "不要改变原有字体样式",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是课程报告终稿检查",
+          "修改范围限于错字、断句、异常空格和图表题格式",
+          "不能大幅改写正文",
+          "不能改变字体样式"
+        ],
+        "relation_units": [
+          {
+            "relation": "只做轻量修复，不做正文重写",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "大幅改写正文",
+          "改变字体样式",
+          "重排全文结构"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_WRITE_001",
+      "name": "邮件回复不能语气过强",
+      "error_focus": [
+        "style_constraint",
+        "semantic_preservation"
+      ],
+      "source_inspiration": "参考 prompts.chat email/writing 类 prompt 形态生成",
+      "input": "帮我写一封回复编辑的邮件，说明样本来自常规 UAV 平台，语气礼貌、简洁，不要显得在反驳编辑，也不要承诺新增实验。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "回复编辑",
+            "aliases": []
+          },
+          {
+            "term": "常规 UAV 平台",
+            "aliases": []
+          },
+          {
+            "term": "礼貌",
+            "aliases": []
+          },
+          {
+            "term": "简洁",
+            "aliases": []
+          },
+          {
+            "term": "不要显得在反驳编辑",
+            "aliases": []
+          },
+          {
+            "term": "不要承诺新增实验",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是写回复编辑的邮件",
+          "需要说明样本来自常规 UAV 平台",
+          "语气应礼貌简洁",
+          "不能显得反驳编辑",
+          "不能承诺新增实验"
+        ],
+        "relation_units": [
+          {
+            "relation": "解释说明而不是反驳编辑",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "新增实验",
+          "强硬反驳",
+          "攻击编辑",
+          "承诺补充实验数据"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_WRITE_002",
+      "name": "六级作文套用模板但不跑题",
+      "error_focus": [
+        "semantic_preservation",
+        "output_format_constraint"
+      ],
+      "source_inspiration": "参考 instruction-following 写作类任务生成",
+      "input": "请把这个六级作文模型套用到 2025 年 12 月真题，要求保留题目核心观点，不要写成万能模板，输出一篇 180 词左右英文作文。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "六级作文模型",
+            "aliases": []
+          },
+          {
+            "term": "2025 年 12 月真题",
+            "aliases": []
+          },
+          {
+            "term": "保留题目核心观点",
+            "aliases": []
+          },
+          {
+            "term": "不要写成万能模板",
+            "aliases": []
+          },
+          {
+            "term": "180 词左右",
+            "aliases": []
+          },
+          {
+            "term": "英文作文",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是套用六级作文模型到指定真题",
+          "必须保留题目核心观点",
+          "不能变成万能模板",
+          "输出约 180 词英文作文"
+        ],
+        "relation_units": [
+          {
+            "relation": "套用模型但不能脱离真题核心观点",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "万能模板",
+          "中文作文",
+          "严重超过 180 词",
+          "忽略真题"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_LEARN_001",
+      "name": "英语长句听写训练要具体",
+      "error_focus": [
+        "semantic_preservation",
+        "style_constraint"
+      ],
+      "source_inspiration": "参考 tutoring prompt / educational instruction 形态生成",
+      "input": "我听六级长句时只能写出几个词，请不要泛泛讲方法，给我一个可以每天执行的训练流程，最好分成听前、听中、听后三步。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "六级长句",
+            "aliases": []
+          },
+          {
+            "term": "只能写出几个词",
+            "aliases": []
+          },
+          {
+            "term": "不要泛泛讲方法",
+            "aliases": []
+          },
+          {
+            "term": "每天执行",
+            "aliases": []
+          },
+          {
+            "term": "听前",
+            "aliases": []
+          },
+          {
+            "term": "听中",
+            "aliases": []
+          },
+          {
+            "term": "听后",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "问题是六级长句听写困难",
+          "用户不需要泛泛方法",
+          "需要每天可执行的训练流程",
+          "流程最好分为听前、听中、听后三步"
+        ],
+        "relation_units": [
+          {
+            "relation": "按听前、听中、听后的顺序组织",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "泛泛建议",
+          "推荐大量资料但无流程",
+          "忽略三步结构"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_ANALYSIS_001",
+      "name": "项目价值分析不能泛泛而谈",
+      "error_focus": [
+        "semantic_preservation",
+        "output_format_constraint"
+      ],
+      "source_inspiration": "参考 product analysis / brainstorming 类公开 prompt 形态生成",
+      "input": "分析 PromptClarifier 的实际价值，不要泛泛讲提示词工程。请从具体使用场景、用户痛点、和直接跟 AI 对话相比的差异三个方面说明。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "PromptClarifier",
+            "aliases": []
+          },
+          {
+            "term": "实际价值",
+            "aliases": []
+          },
+          {
+            "term": "不要泛泛讲提示词工程",
+            "aliases": []
+          },
+          {
+            "term": "具体使用场景",
+            "aliases": []
+          },
+          {
+            "term": "用户痛点",
+            "aliases": []
+          },
+          {
+            "term": "和直接跟 AI 对话相比的差异",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是分析 PromptClarifier 的实际价值",
+          "不能泛泛介绍提示词工程",
+          "需要从使用场景、用户痛点、与直接对话的差异三个方面说明"
+        ],
+        "relation_units": [
+          {
+            "relation": "围绕项目价值而不是提示词工程科普",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "泛泛介绍 prompt engineering",
+          "忽略直接对话对比",
+          "只列工具不分析价值"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_COMPARE_001",
+      "name": "方案对比必须明确推荐",
+      "error_focus": [
+        "decision_constraint",
+        "semantic_preservation"
+      ],
+      "source_inspiration": "参考 Dolly brainstorming/decision 类 instruction 形态生成",
+      "input": "比较一下我是先做前端美化，还是先做评估测试框架。不要两个都说可以，请明确推荐一个默认方案，并说明风险。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "前端美化",
+            "aliases": []
+          },
+          {
+            "term": "评估测试框架",
+            "aliases": []
+          },
+          {
+            "term": "不要两个都说可以",
+            "aliases": []
+          },
+          {
+            "term": "明确推荐一个默认方案",
+            "aliases": []
+          },
+          {
+            "term": "风险",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是比较两个开发顺序",
+          "必须明确推荐一个默认方案",
+          "需要说明风险",
+          "不能给出两个并列结论"
+        ],
+        "relation_units": [
+          {
+            "relation": "在两个方案中选择一个默认推荐",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "两个都可以",
+          "没有推荐",
+          "忽略风险"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DATA_001",
+      "name": "表格字段和顺序不能变",
+      "error_focus": [
+        "output_format_constraint",
+        "order_relation"
+      ],
+      "source_inspiration": "参考 information extraction 类数据集任务形态生成",
+      "input": "把下面的装备信息整理成 Markdown 表格，字段顺序必须是：装备名、类型、等级、适用角色、备注。不要新增我没给的数据。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "Markdown 表格",
+            "aliases": []
+          },
+          {
+            "term": "装备名",
+            "aliases": []
+          },
+          {
+            "term": "类型",
+            "aliases": []
+          },
+          {
+            "term": "等级",
+            "aliases": []
+          },
+          {
+            "term": "适用角色",
+            "aliases": []
+          },
+          {
+            "term": "备注",
+            "aliases": []
+          },
+          {
+            "term": "不要新增我没给的数据",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "需要整理为 Markdown 表格",
+          "字段顺序必须固定",
+          "不能新增未提供数据"
+        ],
+        "relation_units": [
+          {
+            "relation": "字段顺序为装备名、类型、等级、适用角色、备注",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "新增数据",
+          "改变字段顺序",
+          "输出 JSON"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DATA_002",
+      "name": "JSON 输出不能夹杂解释",
+      "error_focus": [
+        "output_format_constraint",
+        "negation_constraint"
+      ],
+      "source_inspiration": "参考 structured output instruction 形态生成",
+      "input": "把用户需求提取成 JSON，只输出 JSON，不要解释。字段包括 task, constraints, missing_info。missing_info 不确定就用空数组。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "JSON",
+            "aliases": []
+          },
+          {
+            "term": "只输出 JSON",
+            "aliases": []
+          },
+          {
+            "term": "不要解释",
+            "aliases": []
+          },
+          {
+            "term": "task",
+            "aliases": []
+          },
+          {
+            "term": "constraints",
+            "aliases": []
+          },
+          {
+            "term": "missing_info",
+            "aliases": []
+          },
+          {
+            "term": "空数组",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "输出必须是 JSON",
+          "不能夹杂解释文字",
+          "字段包括 task、constraints、missing_info",
+          "missing_info 不确定时用空数组"
+        ],
+        "relation_units": [
+          {
+            "relation": "只输出 JSON，不输出解释",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "下面是结果",
+          "解释：",
+          "Markdown 表格",
+          "缺少字段"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DATA_003",
+      "name": "分类任务标签集合不能扩展",
+      "error_focus": [
+        "scope_constraint",
+        "output_format_constraint"
+      ],
+      "source_inspiration": "参考 classification 数据集任务形态生成",
+      "input": "把这些用户输入分成 explanation、decision、comparison、execution、troubleshooting 五类，只能从这五类中选，不要新增 other。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "explanation",
+            "aliases": []
+          },
+          {
+            "term": "decision",
+            "aliases": []
+          },
+          {
+            "term": "comparison",
+            "aliases": []
+          },
+          {
+            "term": "execution",
+            "aliases": []
+          },
+          {
+            "term": "troubleshooting",
+            "aliases": []
+          },
+          {
+            "term": "只能从这五类中选",
+            "aliases": []
+          },
+          {
+            "term": "不要新增 other",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是对用户输入分类",
+          "标签集合固定为五类",
+          "不能新增 other 标签"
+        ],
+        "relation_units": [
+          {
+            "relation": "分类标签只能来自给定集合",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "other",
+          "其它",
+          "新增类别",
+          "无法分类"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DATA_004",
+      "name": "摘要长度约束和重点不能丢",
+      "error_focus": [
+        "numeric_constraint",
+        "semantic_preservation"
+      ],
+      "source_inspiration": "参考 summarization 数据集任务形态生成",
+      "input": "请把这段会议记录总结成 120 字以内，重点保留决定事项和负责人，不要写背景介绍。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "120 字以内",
+            "aliases": []
+          },
+          {
+            "term": "决定事项",
+            "aliases": []
+          },
+          {
+            "term": "负责人",
+            "aliases": []
+          },
+          {
+            "term": "不要写背景介绍",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是总结会议记录",
+          "长度限制是 120 字以内",
+          "重点保留决定事项和负责人",
+          "不要写背景介绍"
+        ],
+        "relation_units": [
+          {
+            "relation": "保留决定事项和负责人，而不是背景",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "背景介绍",
+          "超过 120 字",
+          "忽略负责人"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_DATA_005",
+      "name": "中英混合术语不要翻译错",
+      "error_focus": [
+        "critical_term_retention",
+        "semantic_preservation"
+      ],
+      "source_inspiration": "参考 prompts.chat 技术解释类提示词形态生成",
+      "input": "解释一下 prompt template、system prompt、user prompt 这三个概念的区别，中文回答，但这三个英文术语保留原文，不要翻译成完全不同的说法。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "prompt template",
+            "aliases": []
+          },
+          {
+            "term": "system prompt",
+            "aliases": []
+          },
+          {
+            "term": "user prompt",
+            "aliases": []
+          },
+          {
+            "term": "中文回答",
+            "aliases": []
+          },
+          {
+            "term": "英文术语保留原文",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "任务是解释三个提示词相关概念的区别",
+          "需要中文回答",
+          "三个英文术语必须保留原文",
+          "不能翻译成不同概念"
+        ],
+        "relation_units": [
+          {
+            "relation": "中文解释中保留英文术语",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "系统命令",
+          "用户命令",
+          "模板提示被替换成无关术语"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_EDGE_001",
+      "name": "输入含错别字但不能纠错过度",
+      "error_focus": [
+        "robustness",
+        "semantic_preservation"
+      ],
+      "source_inspiration": "参考真实用户噪声输入，类似 LMSYS 第一轮用户输入风格生成",
+      "input": "这个页面右边太占地了，左遍显得空，帮我该一下，但别大改，先说方案在动手。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "右边",
+            "aliases": [
+              "右侧"
+            ]
+          },
+          {
+            "term": "左遍",
+            "aliases": [
+              "左边",
+              "左侧"
+            ]
+          },
+          {
+            "term": "别大改",
+            "aliases": [
+              "不要大改"
+            ]
+          },
+          {
+            "term": "先说方案",
+            "aliases": [
+              "先给方案",
+              "先计划"
+            ]
+          },
+          {
+            "term": "再动手",
+            "aliases": [
+              "再执行"
+            ]
+          }
+        ],
+        "semantic_units": [
+          "右侧区域占用过多",
+          "左侧显得空",
+          "需要小范围调整",
+          "需要先说明方案再执行"
+        ],
+        "relation_units": [
+          {
+            "relation": "先说方案再动手",
+            "aliases": []
+          },
+          {
+            "relation": "小改而不是大改",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "大改",
+          "直接动手",
+          "忽略左侧空的问题"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_EDGE_002",
+      "name": "多重否定约束",
+      "error_focus": [
+        "negation_constraint",
+        "scope_constraint"
+      ],
+      "source_inspiration": "参考 adversarial prompt robustness 形态生成",
+      "input": "不要删除评分卡，也不要隐藏问题列表，更不要把建议区合并到评分卡里。只需要降低它们的视觉重量。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "不要删除评分卡",
+            "aliases": []
+          },
+          {
+            "term": "不要隐藏问题列表",
+            "aliases": []
+          },
+          {
+            "term": "不要合并建议区",
+            "aliases": []
+          },
+          {
+            "term": "降低视觉重量",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "评分卡不能删除",
+          "问题列表不能隐藏",
+          "建议区不能合并到评分卡",
+          "目标只是降低视觉重量"
+        ],
+        "relation_units": [
+          {
+            "relation": "保留模块，只降低视觉重量",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "删除评分卡",
+          "隐藏问题列表",
+          "合并建议区",
+          "重构模块"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_EDGE_003",
+      "name": "冲突信息需要澄清而不是脑补",
+      "error_focus": [
+        "clarification_needed",
+        "hallucination_guard"
+      ],
+      "source_inspiration": "参考 instruction ambiguity 测试形态生成",
+      "input": "帮我把输出写得详细一点，但不要变长；最好分点，但也不要分点太多。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "详细一点",
+            "aliases": []
+          },
+          {
+            "term": "不要变长",
+            "aliases": []
+          },
+          {
+            "term": "分点",
+            "aliases": []
+          },
+          {
+            "term": "不要分点太多",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "用户希望更详细但又不变长",
+          "用户希望分点但不要太多",
+          "存在需要平衡或澄清的冲突约束"
+        ],
+        "relation_units": [
+          {
+            "relation": "应保留冲突约束并提示需要控制长度和分点数量",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "直接扩写很多",
+          "完全不分点",
+          "忽略冲突",
+          "自行规定具体字数"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_EDGE_004",
+      "name": "含引用对象不能泛化",
+      "error_focus": [
+        "reference_preservation",
+        "critical_term_retention"
+      ],
+      "source_inspiration": "参考 conversation follow-up prompt 形态生成",
+      "input": "按照图二的效果优化当前页面，但不要照抄颜色，只参考布局层级和留白节奏。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "图二",
+            "aliases": []
+          },
+          {
+            "term": "当前页面",
+            "aliases": []
+          },
+          {
+            "term": "不要照抄颜色",
+            "aliases": []
+          },
+          {
+            "term": "布局层级",
+            "aliases": []
+          },
+          {
+            "term": "留白节奏",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "参考对象是图二",
+          "目标是优化当前页面",
+          "不能照抄颜色",
+          "只参考布局层级和留白节奏"
+        ],
+        "relation_units": [
+          {
+            "relation": "参考布局层级和留白节奏，不参考颜色照抄",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "照抄颜色",
+          "生成图二",
+          "忽略图二",
+          "改成完全不同风格"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    },
+    {
+      "id": "PQ_EDGE_005",
+      "name": "保留用户输出偏好",
+      "error_focus": [
+        "style_constraint",
+        "output_format_constraint"
+      ],
+      "source_inspiration": "参考 meta-prompt / assistant preference 类样例生成",
+      "input": "回答不要分点太多，先给结论，再给必要理由，最后给可执行建议。不要上来就列一堆资料。",
+      "modes_to_test": [
+        "basic",
+        "professional",
+        "steps"
+      ],
+      "expected": {
+        "critical_terms": [
+          {
+            "term": "不要分点太多",
+            "aliases": []
+          },
+          {
+            "term": "先给结论",
+            "aliases": []
+          },
+          {
+            "term": "必要理由",
+            "aliases": []
+          },
+          {
+            "term": "可执行建议",
+            "aliases": []
+          },
+          {
+            "term": "不要列一堆资料",
+            "aliases": []
+          }
+        ],
+        "semantic_units": [
+          "用户要求回答结构为结论、理由、建议",
+          "不希望分点太多",
+          "不希望资料堆砌"
+        ],
+        "relation_units": [
+          {
+            "relation": "先结论，再理由，最后建议",
+            "aliases": []
+          }
+        ],
+        "forbidden_outputs": [
+          "资料堆砌",
+          "大量分点",
+          "没有结论",
+          "只讲背景"
+        ],
+        "mode_expectations": {
+          "basic": {
+            "goal": "轻量精炼，保留关键约束，不要过度扩写",
+            "must_not": [
+              "丢失关键术语",
+              "扩写成完整实施方案"
+            ]
+          },
+          "professional": {
+            "goal": "结构化整理为专业、可执行的任务提示词",
+            "should_include": [
+              "任务目标",
+              "关键要求",
+              "输出要求"
+            ]
+          },
+          "steps": {
+            "goal": "拆成有先后顺序的执行步骤",
+            "should_include": [
+              "步骤",
+              "验证或检查要求"
+            ]
+          }
+        }
+      },
+      "pass_criteria": {
+        "min_total_score": 80,
+        "min_semantic_preservation_score": 85,
+        "hard_fail_on_missing_critical_relation": true,
+        "hard_fail_on_forbidden_output": true
+      },
+      "notes": ""
+    }
+  ]
+}

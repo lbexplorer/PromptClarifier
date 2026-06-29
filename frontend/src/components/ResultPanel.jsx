@@ -1,4 +1,4 @@
-import CopyButton from "./CopyButton.jsx";
+import { useEffect, useState } from "react";
 
 const resultTitleByMode = {
   basic: "基础优化结果",
@@ -26,6 +26,20 @@ const evaluatorModeLabels = {
   rule_embedding_judge: "综合 Judge",
 };
 
+const analysisDimensions = [
+  { key: "clarity", label: "目标清晰度" },
+  { key: "completeness", label: "指令完整度" },
+  { key: "structure", label: "结构可执行性" },
+  { key: "constraints", label: "约束控制" },
+  { key: "actionability", label: "稳健性" },
+];
+
+const priorityLabels = {
+  high: "高优先级",
+  medium: "中优先级",
+  low: "低优先级",
+};
+
 function getEvaluationScore(evaluation) {
   if (!evaluation) {
     return null;
@@ -40,6 +54,113 @@ function getEvaluationScore(evaluation) {
   }
 
   return null;
+}
+
+function findMetric(evaluation, key) {
+  return evaluation?.metrics?.find((metric) => metric.key === key) || null;
+}
+
+function getAnalysisSuggestions(evaluation) {
+  const metricSuggestions = evaluation?.metrics?.flatMap((metric) => metric.suggestions || []) || [];
+  const judgeSuggestions = evaluation?.judge_result?.suggestions || [];
+  const notes = evaluation?.calibration_notes || [];
+
+  return [...new Set([...judgeSuggestions, ...metricSuggestions, ...notes].filter(Boolean))].slice(0, 5);
+}
+
+function getScoreLevelLabel(level) {
+  return evaluationLevelLabels[level] || "已分析";
+}
+
+function getDimensionRows(evaluation) {
+  const metricMap = new Map((evaluation?.metrics || []).map((metric) => [metric.key, metric]));
+  const fallbackScore = evaluation?.final_score ?? evaluation?.overall_score ?? 0;
+
+  return analysisDimensions.map((dimension) => {
+    const metric = metricMap.get(dimension.key);
+    return {
+      ...dimension,
+      score: metric?.score ?? fallbackScore,
+      evidence: metric?.evidence || [],
+      suggestions: metric?.suggestions || [],
+    };
+  });
+}
+
+function getPriority(score) {
+  if (score < 60) {
+    return "high";
+  }
+  if (score < 75) {
+    return "medium";
+  }
+  return "low";
+}
+
+function isUsefulSuggestion(text) {
+  return Boolean(text && !text.includes("暂无明显") && !text.includes("暂无额外"));
+}
+
+function buildIssueItems(evaluation) {
+  return getDimensionRows(evaluation)
+    .map((dimension) => {
+      const suggestion = dimension.suggestions.find(isUsefulSuggestion);
+      const evidence = dimension.evidence[0] || "当前维度证据不足，需要补充可验证信息。";
+      return {
+        id: `issue-${dimension.key}`,
+        title: `${dimension.label}不足`,
+        description: suggestion || evidence,
+        impact: dimension.score < 75 ? "可能降低模型理解稳定性和输出一致性。" : "当前维度可继续优化以提升结果质量。",
+        priority: getPriority(dimension.score),
+        focus: suggestion || `提升${dimension.label}`,
+        score: dimension.score,
+      };
+    })
+    .sort((left, right) => left.score - right.score)
+    .slice(0, 3);
+}
+
+function buildRecommendationItems(evaluation) {
+  const metricRecommendations = getDimensionRows(evaluation)
+    .flatMap((dimension) =>
+      dimension.suggestions.filter(isUsefulSuggestion).map((suggestion, index) => ({
+        id: `rec-${dimension.key}-${index}`,
+        currentIssue: `${dimension.label}仍可加强`,
+        recommendation: suggestion,
+        expectedEffect: `提升${dimension.label}，让下一轮输出更稳定、更可执行。`,
+      })),
+    );
+
+  const judgeRecommendations = (evaluation?.judge_result?.suggestions || [])
+    .filter(isUsefulSuggestion)
+    .map((suggestion, index) => ({
+      id: `judge-rec-${index}`,
+      currentIssue: "综合判断建议",
+      recommendation: suggestion,
+      expectedEffect: "降低综合风险，提高下一轮提示词质量。",
+    }));
+
+  const uniqueRecommendations = [];
+  const seen = new Set();
+  for (const item of [...metricRecommendations, ...judgeRecommendations]) {
+    if (!seen.has(item.recommendation)) {
+      seen.add(item.recommendation);
+      uniqueRecommendations.push(item);
+    }
+  }
+
+  if (uniqueRecommendations.length === 0) {
+    return [
+      {
+        id: "rec-general-0",
+        currentIssue: "下一轮优化方向",
+        recommendation: "补充目标边界、输出格式和验收标准",
+        expectedEffect: "让模型更稳定地理解任务并输出可复用结果。",
+      },
+    ];
+  }
+
+  return uniqueRecommendations.slice(0, 6);
 }
 
 /**
@@ -60,6 +181,8 @@ function getEvaluationScore(evaluation) {
  * @param {() => void} props.onAnalyze - Callback for running prompt analysis.
  * @param {string} props.evaluatorMode - Selected evaluator pipeline.
  * @param {(mode: string) => void} props.onEvaluatorModeChange - Updates the evaluator mode.
+ * @param {(tab: string) => void} [props.onActiveTabChange] - Notifies parent
+ * when the visible result workspace tab changes.
  * @returns {JSX.Element} Result panel with optimized prompt, clarification, and
  * copy controls.
  *
@@ -77,257 +200,492 @@ export default function ResultPanel({
   onAnalyze,
   evaluatorMode,
   onEvaluatorModeChange,
+  onActiveTabChange,
   isLoading,
   isEvaluationLoading,
 }) {
+  const [activeTab, setActiveTab] = useState("result");
+  const [isAnalysisMenuOpen, setIsAnalysisMenuOpen] = useState(false);
+  const [isCopyMenuOpen, setIsCopyMenuOpen] = useState(false);
+  const [isRecommendationDialogOpen, setIsRecommendationDialogOpen] = useState(false);
+  const [isAnalysisDetailOpen, setIsAnalysisDetailOpen] = useState(false);
+  const [selectedFocusIds, setSelectedFocusIds] = useState([]);
+  const [customFocus, setCustomFocus] = useState("");
   const hasResult = Boolean(result);
-  const resultTitle = hasResult ? resultTitleByMode[result.mode] || "优化结果" : "等待优化";
+  const resultTitle = hasResult ? resultTitleByMode[result.mode] || "优化结果" : "未生成";
   const feedback = currentRecord?.feedback || "none";
   const evaluation = result?.evaluation || null;
-  const semanticFindings = evaluation?.semantic_findings || null;
-  const judgeResult = evaluation?.judge_result || null;
   const evaluationScore = getEvaluationScore(evaluation);
-  const displayLevel = evaluation?.final_level || evaluation?.level;
-  const evaluationLevel = evaluation ? evaluationLevelLabels[displayLevel] || displayLevel : "待评估";
+  const completionMetric = findMetric(evaluation, "completeness");
+  const structureMetric = findMetric(evaluation, "structure");
+  const missingItems = (result?.clarification?.missing || []).slice(0, 5);
+  const suggestions = getAnalysisSuggestions(evaluation);
+  const dimensionRows = getDimensionRows(evaluation);
+  const issueItems = buildIssueItems(evaluation);
+  const recommendationItems = buildRecommendationItems(evaluation);
+  const primaryRecommendationItems = recommendationItems.slice(0, 3);
+  const nextFocusOptions = [
+    ...issueItems.map((item) => ({ id: item.id, label: item.focus })),
+    ...recommendationItems.map((item) => ({ id: item.id, label: item.recommendation })),
+  ]
+    .filter((item, index, items) => items.findIndex((candidate) => candidate.label === item.label) === index)
+    .slice(0, 6);
+  const selectedFocusItems = nextFocusOptions
+    .filter((item) => selectedFocusIds.includes(item.id))
+    .map((item) => item.label);
+
+  useEffect(() => {
+    if (!evaluation && activeTab === "analysis") {
+      setActiveTab("result");
+    }
+  }, [activeTab, evaluation]);
+
+  useEffect(() => {
+    onActiveTabChange?.(activeTab);
+  }, [activeTab, onActiveTabChange]);
+
+  useEffect(() => {
+    if (evaluation) {
+      setActiveTab("analysis");
+    }
+  }, [evaluation]);
+
+  useEffect(() => {
+    if (evaluation) {
+      setSelectedFocusIds(buildRecommendationItems(evaluation).slice(0, 3).map((item) => item.id));
+      setCustomFocus("");
+    }
+  }, [evaluation]);
+
+  async function handleGenerateAnalysis() {
+    setIsAnalysisMenuOpen(false);
+    await onAnalyze();
+  }
+
+  async function handleAnalyzeWithMode(mode) {
+    onEvaluatorModeChange(mode);
+    setIsAnalysisMenuOpen(false);
+    await onAnalyze(mode);
+  }
+
+  async function handleCopy(value, label) {
+    await navigator.clipboard.writeText(value);
+    setIsCopyMenuOpen(false);
+    onCopied(label);
+  }
+
+  function toggleFocus(id) {
+    setSelectedFocusIds((currentIds) =>
+      currentIds.includes(id) ? currentIds.filter((currentId) => currentId !== id) : [...currentIds, id],
+    );
+  }
+
+  function addFocus(id) {
+    setSelectedFocusIds((currentIds) => (currentIds.includes(id) ? currentIds : [...currentIds, id]));
+  }
+
+  function handleAnalysisReoptimize() {
+    onReoptimize({
+      focusItems: selectedFocusItems,
+      customFocus,
+    });
+  }
 
   return (
     <section className="result-panel" aria-live="polite">
-      <div className="result-header">
-        <div className="result-tabs" role="tablist" aria-label="结果视图">
-          <button type="button" className="result-tab is-active" role="tab" aria-selected="true">
-            优化结果
-          </button>
-          <button type="button" className="result-tab" role="tab" aria-selected="false">
-            质量反馈
-          </button>
-          <button type="button" className="result-tab" role="tab" aria-selected="false" disabled>
-            测试效果
-          </button>
+      <div className="result-statusbar">
+        <div className="result-status-pill">
+          <span className={`status-dot${isLoading ? " is-running" : ""}`} aria-hidden="true" />
+          {isLoading ? "进行中" : hasResult ? "优化完成" : "未开始"}
         </div>
-        <div className="result-score" aria-label="结果状态">
-          <span>最终评分</span>
+        <div className="result-status-meta">
+          <span>最终评分：</span>
           <strong>{evaluationScore ? `${evaluationScore}分` : "未分析"}</strong>
+        </div>
+        <div className="analysis-dropdown">
+          <button
+            type="button"
+            className="analysis-generate-button"
+            onClick={() => setIsAnalysisMenuOpen((open) => !open)}
+            disabled={!hasResult || isEvaluationLoading || isLoading}
+            aria-haspopup="menu"
+            aria-expanded={isAnalysisMenuOpen}
+          >
+            {isEvaluationLoading ? "生成中..." : evaluation ? "重新生成分析" : "生成分析（可选）"}
+            <span aria-hidden="true">⌄</span>
+          </button>
+          {isAnalysisMenuOpen && hasResult && !isEvaluationLoading && !isLoading && (
+            <div className="analysis-menu" role="menu" aria-label="选择分析方式">
+              {Object.entries(evaluatorModeLabels).map(([value, label]) => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`analysis-menu-item${evaluatorMode === value ? " is-selected" : ""}`}
+                  key={value}
+                  onClick={() => handleAnalyzeWithMode(value)}
+                >
+                  <span>{label}</span>
+                  {evaluatorMode === value && <strong aria-hidden="true">✓</strong>}
+                </button>
+              ))}
+              <button type="button" className="analysis-menu-run" onClick={handleGenerateAnalysis}>
+                使用当前方式：{evaluatorModeLabels[evaluatorMode] || evaluatorMode}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {copiedLabel && <div className="copy-note">{copiedLabel}成功</div>}
 
+      <div className="result-tabs" role="tablist" aria-label="结果工作台">
+        <button
+          type="button"
+          className={`result-tab${activeTab === "result" ? " is-active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "result"}
+          onClick={() => setActiveTab("result")}
+        >
+          优化结果
+        </button>
+        <button
+          type="button"
+          className={`result-tab${activeTab === "analysis" ? " is-active" : ""}`}
+          role="tab"
+          aria-selected={activeTab === "analysis"}
+          aria-disabled={!evaluation}
+          disabled={!evaluation}
+          onClick={() => setActiveTab("analysis")}
+        >
+          分析{evaluation ? "" : "（待生成）"}
+        </button>
+        <button type="button" className="result-tab" role="tab" aria-selected="false" disabled>
+          测试效果
+        </button>
+      </div>
+
       <div className="result-body">
-        <div className="result-toolbar">
-          <div>
-            <p className="eyebrow">当前输出</p>
-            <h2>{resultTitle}</h2>
-          </div>
-          {hasResult && <div className="result-meta">模型：{result.model || "Mock"}</div>}
-        </div>
-
-        <div className="output-block output-card">
-          <div className="output-title-row">
-            <h3>
-              <span aria-hidden="true">✦</span>
-              优化后提示词
-            </h3>
-            <CopyButton
-              label="复制"
-              value={result?.optimized_prompt || ""}
-              onCopied={onCopied}
-              disabled={!hasResult}
-            />
-          </div>
-          <pre>{result?.optimized_prompt || "输入需求并点击优化后，这里会展示可复制的优化结果。"}</pre>
-        </div>
-
-        <div className="output-block output-card">
-          <h3>
-            <span aria-hidden="true">☷</span>
-            提示词优化结果分析
-          </h3>
-          {hasResult ? (
-            <div className="clarification">
-              <p>
-                <strong>已明确：</strong>
-                {result.clarification.confirmed.join("、")}
-              </p>
-              <p>
-                <strong>仍需补充：</strong>
-                {result.clarification.missing.join("、")}
-              </p>
-            </div>
-          ) : (
-            <p className="empty-text">这里会展示已明确的信息，以及继续完善提示词时值得补充的内容。</p>
-          )}
-        </div>
-
-        <div className="output-block output-card evaluation-card">
-          <div className="evaluation-summary">
-            <div>
-              <p className="eyebrow">质量评估</p>
-              <h3>
-                <span aria-hidden="true">◇</span>
-                最终校准结果
-              </h3>
-            </div>
-            <div className={`evaluation-badge level-${evaluation?.level || "pending"}`}>
-              <strong>{evaluationScore || "--"}</strong>
-              <span>{evaluationLevel}</span>
-            </div>
-            {hasResult && (
-              <div className="evaluation-actions">
-                <label className="evaluation-mode-select">
-                  <span>评估方式</span>
-                  <select
-                    value={evaluatorMode}
-                    onChange={(event) => onEvaluatorModeChange(event.target.value)}
-                    disabled={isEvaluationLoading || isLoading}
-                  >
-                    {Object.entries(evaluatorModeLabels).map(([value, label]) => (
-                      <option value={value} key={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className="secondary-button evaluation-action"
-                  onClick={onAnalyze}
-                  disabled={isEvaluationLoading || isLoading}
-                >
-                  {isEvaluationLoading ? "分析中..." : evaluation ? "重新分析" : "分析提示词"}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {evaluation ? (
-            <>
-              <p className="evaluation-text">{evaluation.summary}</p>
-              {evaluation.calibration_notes?.length > 0 && (
-                <div className="calibration-notes">
-                  {evaluation.calibration_notes.map((note) => (
-                    <span key={note}>{note}</span>
-                  ))}
-                </div>
-              )}
-              {judgeResult && (
-                <div className="judge-panel">
-                  <div className="semantic-panel-head">
-                    <div>
-                      <p className="eyebrow">LLM Judge</p>
-                      <h4>{judgeResult.verdict}</h4>
-                    </div>
-                    <span className="semantic-risk">来源：{judgeResult.judge_source}</span>
-                  </div>
-                  <p>{judgeResult.explanation}</p>
-                  <div className="semantic-summary-grid">
-                    <span>Judge 分：{judgeResult.judge_score}</span>
-                    <span>置信度：{Math.round(judgeResult.confidence * 100)}%</span>
-                  </div>
-                  {judgeResult.suggestions?.length > 0 && (
-                    <p>
-                      <strong>建议：</strong>
-                      {judgeResult.suggestions.join("；")}
+        {activeTab === "result" && (
+          <div className="result-workspace-view">
+            <section className="prompt-output-pane" aria-label="优化结果">
+              <div className="prompt-output-head">
+                <div>
+                  {hasResult && (
+                    <p className="result-context-line">
+                      {resultTitle}
+                      {result?.model ? <span> · {result.model}</span> : null}
                     </p>
                   )}
+                  <h2>优化结果</h2>
+                </div>
+                <div className="copy-dropdown">
+                  <button
+                    type="button"
+                    className="secondary-button copy-menu-button"
+                    onClick={() => setIsCopyMenuOpen((open) => !open)}
+                    disabled={!hasResult}
+                    aria-haspopup="menu"
+                    aria-expanded={isCopyMenuOpen}
+                  >
+                    <span aria-hidden="true">□</span>
+                    复制
+                    <span aria-hidden="true">⌄</span>
+                  </button>
+                  {isCopyMenuOpen && hasResult && (
+                    <div className="copy-menu" role="menu" aria-label="复制选项">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleCopy(result.optimized_prompt || "", "优化后提示词")}
+                      >
+                        仅复制优化后提示词
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleCopy(result.full_text || result.optimized_prompt || "", "完整结果")}
+                      >
+                        复制完整结果
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {hasResult ? (
+                <pre className="optimized-prompt-text">{result.optimized_prompt}</pre>
+              ) : (
+                <div className="prompt-empty-state">
+                  <strong>尚未生成优化结果</strong>
+                  <span>输入原始需求并点击开始优化后，结果会显示在这里。</span>
                 </div>
               )}
-              {evaluation.metrics.length > 0 && (
-                <div className="evaluation-grid">
-                  {evaluation.metrics.map((metric) => (
-                    <article className="evaluation-metric" key={metric.key}>
-                      <div className="evaluation-metric-head">
-                        <strong>{metric.label}</strong>
-                        <span>{metric.score}分</span>
+            </section>
+
+            <section className="clarification-strip" aria-label="需求澄清">
+              <div className="clarification-head">
+                <h3>需求澄清</h3>
+              </div>
+              {hasResult ? (
+                <ul className="clarification-list">
+                  <li className="clarification-item">
+                    <strong>已明确</strong>
+                    <span>{result.clarification.confirmed.join("、") || "暂无"}</span>
+                  </li>
+                  <li className="clarification-item">
+                    <strong>仍需补充</strong>
+                    <span>{result.clarification.missing.join("、") || "暂无"}</span>
+                  </li>
+                </ul>
+              ) : (
+                <p>优化完成后，这里会展示已明确和仍需补充的信息。</p>
+              )}
+            </section>
+          </div>
+        )}
+
+        {activeTab === "analysis" && evaluation && (
+          <div className="analysis-report-view">
+            <section className="analysis-summary-hero" aria-label="分析总览">
+              <div className="analysis-score-hero">
+                <span>综合评分</span>
+                <div className="analysis-score-value">
+                  <strong>{evaluationScore || "--"}</strong>
+                  <small>/100</small>
+                </div>
+                <div className="analysis-score-track" aria-hidden="true">
+                  <span style={{ width: `${Number(evaluationScore) || 0}%` }} />
+                </div>
+                <div className="analysis-score-status">
+                  <span className={`analysis-level-badge level-${evaluation.final_level || evaluation.level}`}>
+                    {getScoreLevelLabel(evaluation.final_level || evaluation.level)}
+                  </span>
+                </div>
+              </div>
+              <div className="analysis-summary-copy">
+                <span className="analysis-mode-badge">{evaluatorModeLabels[evaluation.evaluator_mode] || evaluation.evaluator_mode}</span>
+                <h2>{evaluation.judge_result?.verdict || evaluation.summary}</h2>
+                <p>{evaluation.judge_result?.explanation || evaluation.summary}</p>
+              </div>
+              <button type="button" className="analysis-detail-button" onClick={() => setIsAnalysisDetailOpen(true)}>
+                查看完整分析
+              </button>
+            </section>
+
+            <div className="analysis-diagnostic-grid">
+              <section className="analysis-section analysis-score-section" aria-label="维度评分">
+                <div className="analysis-section-head">
+                  <h3>维度评分</h3>
+                  <span>条形图展示各维度强弱</span>
+                </div>
+                <div className="dimension-score-list">
+                  {dimensionRows.map((dimension) => (
+                    <div className="dimension-score-row" key={dimension.key}>
+                      <div className="dimension-score-meta">
+                        <span className="dimension-label">{dimension.label}</span>
+                        <strong>{dimension.score}</strong>
                       </div>
-                      <div className="evaluation-meter" aria-hidden="true">
-                        <span style={{ width: `${metric.score}%` }} />
+                      <div className="dimension-meter" aria-label={`${dimension.label} ${dimension.score}分`}>
+                        <span style={{ width: `${dimension.score}%` }} />
                       </div>
-                      <p>
-                        <strong>依据：</strong>
-                        {metric.evidence.join("；")}
-                      </p>
-                      <p>
-                        <strong>建议：</strong>
-                        {metric.suggestions.join("；")}
-                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="analysis-section" aria-label="关键问题 Top 3">
+                <div className="analysis-section-head">
+                  <h3>关键问题 TOP 3</h3>
+                  <span>优先修复这些问题</span>
+                </div>
+                <div className="issue-list">
+                  {issueItems.map((issue, index) => (
+                    <article className="issue-item" key={issue.id}>
+                      <span className="issue-rank">{index + 1}</span>
+                      <div className="issue-body">
+                        <h4>{issue.title}</h4>
+                        <p>{issue.description}</p>
+                        <small>影响：{issue.impact}</small>
+                      </div>
+                      <span className={`priority-badge priority-${issue.priority}`}>{priorityLabels[issue.priority]}</span>
+                      <button type="button" className="secondary-button compact-button" onClick={() => addFocus(issue.id)}>
+                        加入优化
+                      </button>
                     </article>
                   ))}
                 </div>
-              )}
-              {semanticFindings && (
-                <div className="semantic-panel">
-                  <div className="semantic-panel-head">
-                    <div>
-                      <p className="eyebrow">语义分析</p>
-                      <h4>Embedding 语义评估</h4>
-                    </div>
-                    <span className={`semantic-risk risk-${semanticFindings.risk_level}`}>
-                      {semanticRiskLabels[semanticFindings.risk_level] || semanticFindings.risk_level}
-                    </span>
-                  </div>
-                  <div className="semantic-summary-grid">
-                    <span>相似度：{Math.round(semanticFindings.similarity_score * 100)}%</span>
-                    <span>意图保留：{semanticFindings.intent_preserved ? "是" : "否"}</span>
-                    <span>预测任务：{semanticFindings.predicted_task_type}</span>
-                  </div>
-                  <p>
-                    <strong>风险原因：</strong>
-                    {semanticFindings.risk_reasons.join("；")}
-                  </p>
-                </div>
-              )}
-              <div className="evaluation-extensions" aria-label="后续评估器状态">
-                <span>LLM Judge：{evaluation.extension_status?.llm_judge || "reserved"}</span>
-                <span>Rule：{evaluation.extension_status?.rule_based || "reserved"}</span>
-                <span>Embedding：{evaluation.extension_status?.embedding_semantic || "reserved"}</span>
-                <span>模式：{evaluatorModeLabels[evaluation.evaluator_mode] || evaluation.evaluator_mode}</span>
-              </div>
-            </>
-          ) : (
-            <p className="empty-text">
-              {hasResult
-                ? "默认不进行质量分析。点击“分析提示词”后，这里会展示基于规则的质量评分、维度依据和改进建议。"
-                : "完成优化后，可点击分析按钮查看基于规则的质量评分、维度依据和改进建议。"}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="result-footer">
-        <CopyButton
-          label="复制完整结果"
-          value={result?.full_text || ""}
-          onCopied={onCopied}
-          disabled={!hasResult}
-        />
-        {hasResult && (
-          <>
-            <button type="button" className="secondary-button" onClick={onReoptimize} disabled={isLoading}>
-              <span aria-hidden="true">✦</span>
-              再次优化
-            </button>
-            <div className="feedback-actions" aria-label="反馈状态">
-              <span className="feedback-label">
-                用户反馈：{feedback === "up" ? "有用" : feedback === "down" ? "不满意" : "未反馈"}
-              </span>
-              <button
-                type="button"
-                className={`feedback-button${feedback === "up" ? " is-active" : ""}`}
-                onClick={() => onFeedback(feedback === "up" ? "none" : "up")}
-              >
-                有用
-              </button>
-              <button
-                type="button"
-                className={`feedback-button${feedback === "down" ? " is-active" : ""}`}
-                onClick={() => onFeedback(feedback === "down" ? "none" : "down")}
-              >
-                不满意
-              </button>
+              </section>
             </div>
-          </>
+
+            <section className="analysis-section" aria-label="改进建议">
+              <div className="analysis-section-head">
+                <h3>核心改进建议</h3>
+                <button type="button" className="text-link-button" onClick={() => setIsRecommendationDialogOpen(true)}>
+                  查看全部建议
+                </button>
+              </div>
+              <div className="recommendation-compact-list">
+                {primaryRecommendationItems.map((item) => (
+                  <article className="recommendation-compact-item" key={item.id}>
+                    <div>
+                      <strong>{item.currentIssue}</strong>
+                      <span>{item.recommendation}</span>
+                    </div>
+                    <button type="button" className="secondary-button compact-button" onClick={() => addFocus(item.id)}>
+                      加入优化
+                    </button>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            <section className="analysis-section next-focus-panel" aria-label="下一轮优化关注点">
+              <div className="analysis-section-head">
+                <h3>下一轮优化关注点</h3>
+                <span>勾选后会带入下一次提示词优化</span>
+              </div>
+              <div className="focus-chip-list">
+                {nextFocusOptions.map((item) => (
+                  <label className={`focus-chip${selectedFocusIds.includes(item.id) ? " is-selected" : ""}`} key={item.id}>
+                    <input
+                      type="checkbox"
+                      checked={selectedFocusIds.includes(item.id)}
+                      onChange={() => toggleFocus(item.id)}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="custom-focus-row">
+                <input
+                  type="text"
+                  value={customFocus}
+                  onChange={(event) => setCustomFocus(event.target.value.slice(0, 200))}
+                  placeholder="输入你希望特别关注的其他方面（选填）..."
+                />
+                <span>{customFocus.length} / 200</span>
+              </div>
+              <div className="next-focus-actions">
+                <button type="button" className="secondary-button" onClick={handleGenerateAnalysis} disabled={isEvaluationLoading || isLoading}>
+                  重新评估
+                </button>
+                <button type="button" className="primary-button" onClick={handleAnalysisReoptimize} disabled={isLoading}>
+                  <span aria-hidden="true">✦</span>
+                  根据本次分析改写
+                </button>
+              </div>
+            </section>
+
+            {isRecommendationDialogOpen && (
+              <div className="analysis-modal-backdrop" role="presentation" onClick={() => setIsRecommendationDialogOpen(false)}>
+                <section
+                  className="analysis-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="全部改进建议"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="analysis-modal-head">
+                    <div>
+                      <span>可直接加入下一轮优化</span>
+                      <h3>全部改进建议</h3>
+                    </div>
+                    <button type="button" className="ghost-button compact-button" onClick={() => setIsRecommendationDialogOpen(false)}>
+                      关闭
+                    </button>
+                  </div>
+                  <div className="recommendation-table">
+                    <div className="recommendation-row recommendation-head">
+                      <span>当前问题</span>
+                      <span>建议改法</span>
+                      <span>预期效果</span>
+                      <span>操作</span>
+                    </div>
+                    {recommendationItems.map((item) => (
+                      <div className="recommendation-row" key={item.id}>
+                        <span>{item.currentIssue}</span>
+                        <span>{item.recommendation}</span>
+                        <span>{item.expectedEffect}</span>
+                        <button type="button" className="secondary-button compact-button" onClick={() => addFocus(item.id)}>
+                          加入下一轮优化
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {isAnalysisDetailOpen && (
+              <div className="analysis-modal-backdrop" role="presentation" onClick={() => setIsAnalysisDetailOpen(false)}>
+                <section
+                  className="analysis-modal analysis-detail-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="完整分析"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="analysis-modal-head">
+                    <div>
+                      <span>{evaluatorModeLabels[evaluation.evaluator_mode] || evaluation.evaluator_mode}</span>
+                      <h3>完整分析</h3>
+                    </div>
+                    <button type="button" className="ghost-button compact-button" onClick={() => setIsAnalysisDetailOpen(false)}>
+                      关闭
+                    </button>
+                  </div>
+                  <div className="analysis-detail-content">
+                    <h4>{evaluation.judge_result?.verdict || evaluation.summary}</h4>
+                    <p>{evaluation.judge_result?.explanation || evaluation.summary || "暂无完整分析内容。"}</p>
+                  </div>
+                </section>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab !== "result" && !evaluation && (
+          <div className="analysis-locked">
+            <h3>分析尚未生成</h3>
+            <p>点击顶部“生成分析（可选）”后，将解锁分析 Tab。</p>
+          </div>
+        )}
+
+        {activeTab !== "result" && activeTab !== "analysis" && (
+          <div className="analysis-locked">
+            <h3>测试效果</h3>
+            <p>该区域为后续测试流程预留。</p>
+          </div>
         )}
       </div>
+
+      {hasResult && (
+        <div className="result-footer">
+          <button type="button" className="secondary-button" onClick={onReoptimize} disabled={isLoading}>
+            <span aria-hidden="true">✦</span>
+            再次优化
+          </button>
+          <div className="feedback-actions" aria-label="反馈状态">
+            <span className="feedback-label">
+              用户反馈：{feedback === "up" ? "有用" : feedback === "down" ? "不满意" : "未反馈"}
+            </span>
+            <button
+              type="button"
+              className={`feedback-button${feedback === "up" ? " is-active" : ""}`}
+              onClick={() => onFeedback(feedback === "up" ? "none" : "up")}
+            >
+              有用
+            </button>
+            <button
+              type="button"
+              className={`feedback-button${feedback === "down" ? " is-active" : ""}`}
+              onClick={() => onFeedback(feedback === "down" ? "none" : "down")}
+            >
+              不满意
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
