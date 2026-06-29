@@ -48,6 +48,7 @@ class ManualModeDetector:
         document task labels remain internal so they can enhance prompts later
         without increasing user selection cost.
     """
+    
 
     MODE_ALIASES = {
         "concise": "basic",
@@ -55,9 +56,11 @@ class ManualModeDetector:
         "codex": "professional",
         "document": "professional",
     }
-    LEGACY_TASK_TYPE_BY_MODE = {
-        "codex": "engineering_task",
-        "document": "document_task",
+    PLANNING_SIGNALS = ("阶段", "步骤", "计划", "规划", "里程碑", "交付物", "验收标准", "拆解")
+    AUTO_MODE_BY_TASK_TYPE = {
+        "engineering_task": "professional",
+        "document_task": "professional",
+        "structured_task": "professional",
     }
 
     def detect(self, raw_prompt: str, requested_mode: str) -> ResolvedMode:
@@ -73,10 +76,15 @@ class ManualModeDetector:
         """
         raw_mode = (requested_mode or "auto").strip().lower() or "auto"
         mode = self.MODE_ALIASES.get(raw_mode, raw_mode)
-        task_type = self.LEGACY_TASK_TYPE_BY_MODE.get(raw_mode)
 
-        if task_type is None:
-            # 前端 mode 只决定优化方式；任务类型始终从原始输入识别，用于可选模板增强。
-            task_type = classify_task(raw_prompt, "auto")
+        if mode != "auto":
+            return ResolvedMode(mode=mode, task_type="simple_task")
 
-        return ResolvedMode(mode=mode, task_type=task_type)
+        task_type = classify_task(raw_prompt, "auto")
+        if any(signal in raw_prompt for signal in self.PLANNING_SIGNALS):
+            return ResolvedMode(mode="planning", task_type=task_type)
+
+        return ResolvedMode(
+            mode=self.AUTO_MODE_BY_TASK_TYPE.get(task_type, "basic"),
+            task_type=task_type,
+        )

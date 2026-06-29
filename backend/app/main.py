@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.history import router as history_router
 from app.api.optimize import router as optimize_router
 
 
@@ -15,6 +16,7 @@ app.add_middleware(
 )
 
 app.include_router(optimize_router)
+app.include_router(history_router)
 
 
 @app.get("/health")

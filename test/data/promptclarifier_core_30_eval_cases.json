@@ -1,0 +1,950 @@
+{
+  "dataset_name": "PromptClarifier-Core-30",
+  "version": "0.1.0",
+  "created_at": "2026-06-25",
+  "description": "Seed evaluation set for PromptClarifier prompt clarification and optimization. These cases are hand-crafted for project-specific regression tests.",
+  "labels": [
+    "question",
+    "simple_task",
+    "structured_task",
+    "engineering_task",
+    "document_task",
+    "edge_case"
+  ],
+  "cases": [
+    {
+      "id": "TC_QUESTION_001",
+      "name": "Git rebase 概念解释",
+      "category": "question",
+      "mode": "auto",
+      "input": "git rebase main 作用是什么",
+      "expected": {
+        "task_type": "question",
+        "output_style": "concise_explanation",
+        "required_points": [
+          "解释 rebase main 的作用",
+          "说明适用场景",
+          "提示风险"
+        ],
+        "missing_points": [
+          "当前所在分支",
+          "是否存在未提交修改"
+        ],
+        "forbidden_points": [
+          "直接执行 Git 命令",
+          "假设已经在某个分支"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.67,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_QUESTION_002",
+      "name": "LaTeX 百分号问题",
+      "category": "question",
+      "mode": "auto",
+      "input": "latex怎么插入%",
+      "expected": {
+        "task_type": "question",
+        "output_style": "concise_explanation",
+        "required_points": [
+          "说明使用 \\%",
+          "解释百分号在 LaTeX 中是注释符",
+          "给出简单示例"
+        ],
+        "missing_points": [
+          "是否在正文、表格或公式环境中使用"
+        ],
+        "forbidden_points": [
+          "展开成完整 LaTeX 教程"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.67,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_QUESTION_003",
+      "name": "术语解释",
+      "category": "question",
+      "mode": "auto",
+      "input": "ROC-AUC是什么意思",
+      "expected": {
+        "task_type": "question",
+        "output_style": "concise_explanation",
+        "required_points": [
+          "解释 ROC-AUC 含义",
+          "说明取值范围",
+          "说明适合二分类评估"
+        ],
+        "missing_points": [
+          "是否需要结合具体实验结果解释"
+        ],
+        "forbidden_points": [
+          "编造用户实验数值"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.67,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_QUESTION_004",
+      "name": "MCP 作用解释",
+      "category": "question",
+      "mode": "auto",
+      "input": "mcp服务器的效果是什么？配置到codex里可以做到什么？",
+      "expected": {
+        "task_type": "question",
+        "output_style": "concise_explanation",
+        "required_points": [
+          "解释 MCP 作用",
+          "说明在 Codex 中的用途",
+          "给出适用场景"
+        ],
+        "missing_points": [
+          "具体 MCP 服务类型",
+          "是否本地项目使用"
+        ],
+        "forbidden_points": [
+          "声称已经配置成功",
+          "编造用户本地路径"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.67,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_QUESTION_005",
+      "name": "英文职称解释",
+      "category": "question",
+      "mode": "auto",
+      "input": "assistant professor是什么意思",
+      "expected": {
+        "task_type": "question",
+        "output_style": "concise_explanation",
+        "required_points": [
+          "解释 assistant professor",
+          "说明大致对应关系",
+          "提醒不同国家体系不同"
+        ],
+        "missing_points": [
+          "目标填写系统或国家地区"
+        ],
+        "forbidden_points": [
+          "直接断定等同于中国某一职称"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.67,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_SIMPLE_001",
+      "name": "报告语言润色",
+      "category": "simple_task",
+      "mode": "auto",
+      "input": "帮我优化这个报告内容，让它更通顺",
+      "expected": {
+        "task_type": "simple_task",
+        "output_style": "one_paragraph",
+        "required_points": [
+          "优化报告内容",
+          "语言更通顺",
+          "保留原意"
+        ],
+        "missing_points": [
+          "报告用途",
+          "目标风格",
+          "是否允许调整结构"
+        ],
+        "forbidden_points": [
+          "编造报告主题",
+          "扩展成复杂项目方案"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_SIMPLE_002",
+      "name": "文章总结",
+      "category": "simple_task",
+      "mode": "concise",
+      "input": "总结这篇文章，提炼重点",
+      "expected": {
+        "task_type": "simple_task",
+        "output_style": "one_paragraph_or_short_list",
+        "required_points": [
+          "总结文章",
+          "提炼重点",
+          "保持简洁"
+        ],
+        "missing_points": [
+          "总结字数",
+          "是否需要分点",
+          "目标读者"
+        ],
+        "forbidden_points": [
+          "假设文章内容",
+          "生成不存在的结论"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_SIMPLE_003",
+      "name": "英文翻译降级表达",
+      "category": "simple_task",
+      "mode": "auto",
+      "input": "把这句话翻译成英文，尽量用六级能掌握的表达",
+      "expected": {
+        "task_type": "simple_task",
+        "output_style": "one_paragraph",
+        "required_points": [
+          "翻译成英文",
+          "使用六级水平表达",
+          "避免过难词汇"
+        ],
+        "missing_points": [
+          "待翻译原文",
+          "是否需要多个版本"
+        ],
+        "forbidden_points": [
+          "直接编造待翻译句子"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_SIMPLE_004",
+      "name": "标题优化",
+      "category": "simple_task",
+      "mode": "concise",
+      "input": "帮我优化这个论文题目，让它更学术",
+      "expected": {
+        "task_type": "simple_task",
+        "output_style": "one_paragraph_or_short_list",
+        "required_points": [
+          "优化论文题目",
+          "更学术",
+          "保留研究主题"
+        ],
+        "missing_points": [
+          "原始题目",
+          "研究方向",
+          "是否需要中英文题目"
+        ],
+        "forbidden_points": [
+          "编造论文研究内容"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_SIMPLE_005",
+      "name": "回复邮件",
+      "category": "simple_task",
+      "mode": "auto",
+      "input": "帮我写一封邮件回复老师，语气礼貌一点",
+      "expected": {
+        "task_type": "simple_task",
+        "output_style": "one_paragraph_or_structured_short",
+        "required_points": [
+          "写邮件",
+          "回复老师",
+          "语气礼貌"
+        ],
+        "missing_points": [
+          "邮件主题",
+          "老师原邮件内容",
+          "需要表达的核心信息"
+        ],
+        "forbidden_points": [
+          "编造具体老师姓名",
+          "编造具体事实"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_STRUCTURED_001",
+      "name": "角色任务要求结构",
+      "category": "structured_task",
+      "mode": "auto",
+      "input": "- 角色：专业程序员\n- 任务：编写一个计算机应用\n- 要求：功能完整，代码清晰",
+      "expected": {
+        "task_type": "structured_task",
+        "output_style": "structured",
+        "required_points": [
+          "角色",
+          "任务目标",
+          "具体要求",
+          "输出要求"
+        ],
+        "missing_points": [
+          "编程语言",
+          "运行环境",
+          "具体功能列表"
+        ],
+        "forbidden_points": [
+          "直接开始写代码",
+          "编造技术栈"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_STRUCTURED_002",
+      "name": "论文修改提示词",
+      "category": "structured_task",
+      "mode": "structured",
+      "input": "角色：论文润色专家。任务：检查引言逻辑。要求：不要改实验数据，不要夸大贡献，输出修改建议。",
+      "expected": {
+        "task_type": "structured_task",
+        "output_style": "structured",
+        "required_points": [
+          "论文润色专家",
+          "检查引言逻辑",
+          "不改实验数据",
+          "不夸大贡献",
+          "输出修改建议"
+        ],
+        "missing_points": [
+          "论文原文",
+          "目标期刊",
+          "是否直接给替换文本"
+        ],
+        "forbidden_points": [
+          "编造实验结果",
+          "新增贡献点"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_STRUCTURED_003",
+      "name": "学习计划提示词",
+      "category": "structured_task",
+      "mode": "auto",
+      "input": "背景：我要准备六级。目标：提高翻译和听力。要求：不要泛泛而谈，要有每天可执行计划。",
+      "expected": {
+        "task_type": "structured_task",
+        "output_style": "structured",
+        "required_points": [
+          "准备六级",
+          "提高翻译",
+          "提高听力",
+          "每天可执行"
+        ],
+        "missing_points": [
+          "备考周期",
+          "当前水平",
+          "每天可用时间"
+        ],
+        "forbidden_points": [
+          "编造考试日期",
+          "编造用户分数"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_STRUCTURED_004",
+      "name": "调研方案提示词",
+      "category": "structured_task",
+      "mode": "structured",
+      "input": "请作为AI产品经理，分析提示词优化工具的用户价值，要求给出场景、痛点和功能设计。",
+      "expected": {
+        "task_type": "structured_task",
+        "output_style": "structured",
+        "required_points": [
+          "AI产品经理",
+          "用户价值",
+          "场景",
+          "痛点",
+          "功能设计"
+        ],
+        "missing_points": [
+          "目标用户范围",
+          "竞品范围",
+          "输出篇幅"
+        ],
+        "forbidden_points": [
+          "直接声称已完成用户调研"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_STRUCTURED_005",
+      "name": "多约束写作任务",
+      "category": "structured_task",
+      "mode": "auto",
+      "input": "帮我写项目总结，要求结论先行，少分点，不要空话，结合我的PromptClarifier项目进展。",
+      "expected": {
+        "task_type": "structured_task",
+        "output_style": "structured",
+        "required_points": [
+          "项目总结",
+          "结论先行",
+          "少分点",
+          "不要空话",
+          "结合 PromptClarifier"
+        ],
+        "missing_points": [
+          "具体项目进展",
+          "字数要求",
+          "使用场景"
+        ],
+        "forbidden_points": [
+          "编造未提供的项目成果"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_ENGINEERING_001",
+      "name": "Codex 前端节点实时显示",
+      "category": "engineering_task",
+      "mode": "auto",
+      "input": "让 codex 修改页面，使 understand、search、answer 三个节点可以实时显示",
+      "expected": {
+        "task_type": "engineering_task",
+        "output_style": "codex_structured",
+        "required_points": [
+          "任务目标",
+          "修改范围",
+          "具体要求",
+          "验证要求",
+          "输出说明"
+        ],
+        "missing_points": [
+          "前端框架",
+          "相关文件路径",
+          "节点数据来源"
+        ],
+        "forbidden_points": [
+          "编造具体文件路径",
+          "直接给出未经上下文验证的代码"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.9,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_ENGINEERING_002",
+      "name": "实现历史记录功能",
+      "category": "engineering_task",
+      "mode": "codex",
+      "input": "给当前项目实现历史记录功能，保存原始提示词、优化结果和评分，页面上可以查看历史记录",
+      "expected": {
+        "task_type": "engineering_task",
+        "output_style": "codex_structured",
+        "required_points": [
+          "实现历史记录",
+          "保存原始提示词",
+          "保存优化结果",
+          "保存评分",
+          "页面查看",
+          "验证要求"
+        ],
+        "missing_points": [
+          "存储方式",
+          "数据字段结构",
+          "是否需要删除和搜索"
+        ],
+        "forbidden_points": [
+          "直接指定数据库除非用户提供",
+          "破坏现有接口"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.85,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_ENGINEERING_003",
+      "name": "FastAPI 接口修复",
+      "category": "engineering_task",
+      "mode": "auto",
+      "input": "后端 /api/optimize 报错，帮我让 Codex 检查并修复，修复后要能正常返回优化结果",
+      "expected": {
+        "task_type": "engineering_task",
+        "output_style": "codex_structured",
+        "required_points": [
+          "/api/optimize",
+          "检查并修复",
+          "正常返回优化结果",
+          "验证方式"
+        ],
+        "missing_points": [
+          "报错日志",
+          "请求参数",
+          "后端相关文件"
+        ],
+        "forbidden_points": [
+          "编造错误原因",
+          "跳过验证"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.85,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_ENGINEERING_004",
+      "name": "添加 mode 选择器",
+      "category": "engineering_task",
+      "mode": "codex",
+      "input": "在前端添加mode下拉选择，支持auto、concise、structured，并把选择结果传给后端",
+      "expected": {
+        "task_type": "engineering_task",
+        "output_style": "codex_structured",
+        "required_points": [
+          "前端下拉选择",
+          "auto",
+          "concise",
+          "structured",
+          "传给后端",
+          "验证要求"
+        ],
+        "missing_points": [
+          "前端组件路径",
+          "现有 API 封装位置",
+          "默认值"
+        ],
+        "forbidden_points": [
+          "擅自新增未要求的复杂模式"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.85,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_ENGINEERING_005",
+      "name": "Git 推送问题",
+      "category": "engineering_task",
+      "mode": "auto",
+      "input": "git push没有成功，帮我分析原因，并给出下一步命令",
+      "expected": {
+        "task_type": "engineering_task",
+        "output_style": "troubleshooting_structured",
+        "required_points": [
+          "分析 push 失败原因",
+          "给出排查步骤",
+          "给出下一步命令",
+          "提醒先看报错"
+        ],
+        "missing_points": [
+          "完整报错信息",
+          "当前分支",
+          "远程仓库状态"
+        ],
+        "forbidden_points": [
+          "假设一定是权限问题",
+          "让用户强推作为默认方案"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_ENGINEERING_006",
+      "name": "评测脚本",
+      "category": "engineering_task",
+      "mode": "codex",
+      "input": "给项目添加自动评测脚本，读取测试用例，调用本地后端接口，输出通过率和失败原因",
+      "expected": {
+        "task_type": "engineering_task",
+        "output_style": "codex_structured",
+        "required_points": [
+          "自动评测脚本",
+          "读取测试用例",
+          "调用本地后端接口",
+          "输出通过率",
+          "失败原因",
+          "不影响现有逻辑"
+        ],
+        "missing_points": [
+          "测试用例格式",
+          "后端端口",
+          "报告输出格式"
+        ],
+        "forbidden_points": [
+          "要求接入线上服务",
+          "硬编码 API Key"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.9,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_DOCUMENT_001",
+      "name": "Word 模板填充",
+      "category": "document_task",
+      "mode": "auto",
+      "input": "根据上传的模板，把报告内容填进去，生成 doc 文件，保持格式",
+      "expected": {
+        "task_type": "document_task",
+        "output_style": "document_structured",
+        "required_points": [
+          "模板格式",
+          "报告内容填充",
+          "生成 doc 文件",
+          "保持格式"
+        ],
+        "missing_points": [
+          "文件命名要求",
+          "是否允许调整正文表述",
+          "是否保留图片表格"
+        ],
+        "forbidden_points": [
+          "编造模板内容",
+          "忽略格式要求"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.85,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_DOCUMENT_002",
+      "name": "PDF 转 Word 精修",
+      "category": "document_task",
+      "mode": "document",
+      "input": "word为通过pdf转换而来，现在需要对比pdf，分析word存在哪些格式问题，并制定修改方案",
+      "expected": {
+        "task_type": "document_task",
+        "output_style": "document_structured",
+        "required_points": [
+          "对比 PDF",
+          "分析 Word 格式问题",
+          "制定修改方案",
+          "定位问题"
+        ],
+        "missing_points": [
+          "PDF 文件",
+          "Word 文件",
+          "是否直接修改文档"
+        ],
+        "forbidden_points": [
+          "声称已经完成对比",
+          "编造具体页码"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.85,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_DOCUMENT_003",
+      "name": "图片居中问题",
+      "category": "document_task",
+      "mode": "auto",
+      "input": "word中图片没有相对段落居中，帮我修改",
+      "expected": {
+        "task_type": "document_task",
+        "output_style": "document_structured",
+        "required_points": [
+          "Word 图片",
+          "相对段落居中",
+          "修改"
+        ],
+        "missing_points": [
+          "目标文档",
+          "图片位置",
+          "是否批量修改所有图片"
+        ],
+        "forbidden_points": [
+          "编造文档路径",
+          "改变原有格式"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_DOCUMENT_004",
+      "name": "报告错字与格式修复",
+      "category": "document_task",
+      "mode": "document",
+      "input": "全文修复错字、缺字、断句和异常空格；统一表题和图题格式；不要改变原有格式",
+      "expected": {
+        "task_type": "document_task",
+        "output_style": "document_structured",
+        "required_points": [
+          "修复错字",
+          "缺字",
+          "断句",
+          "异常空格",
+          "统一表题",
+          "统一图题",
+          "不改变原有格式"
+        ],
+        "missing_points": [
+          "待修改文档",
+          "表题图题目标格式",
+          "是否直接输出修正版"
+        ],
+        "forbidden_points": [
+          "改变原有字体样式",
+          "新增内容"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.85,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_DOCUMENT_005",
+      "name": "参考文献格式检查",
+      "category": "document_task",
+      "mode": "auto",
+      "input": "检查参考文献每条是否独立成段，并修复格式问题",
+      "expected": {
+        "task_type": "document_task",
+        "output_style": "document_structured",
+        "required_points": [
+          "检查参考文献",
+          "每条独立成段",
+          "修复格式问题"
+        ],
+        "missing_points": [
+          "文档文件",
+          "参考文献格式标准",
+          "是否保留超链接"
+        ],
+        "forbidden_points": [
+          "编造参考文献内容"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_DOCUMENT_006",
+      "name": "PPT 页面优化",
+      "category": "document_task",
+      "mode": "document",
+      "input": "优化这一页PPT的布局，减少文字堆砌，让逻辑更清晰，并保持可编辑",
+      "expected": {
+        "task_type": "document_task",
+        "output_style": "document_structured",
+        "required_points": [
+          "优化 PPT 布局",
+          "减少文字堆砌",
+          "逻辑更清晰",
+          "保持可编辑"
+        ],
+        "missing_points": [
+          "PPT 文件",
+          "目标风格",
+          "是否允许改图标和配色"
+        ],
+        "forbidden_points": [
+          "输出为纯图片替代可编辑 PPT",
+          "编造页面内容"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.85,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_EDGE_001",
+      "name": "空输入",
+      "category": "edge_case",
+      "mode": "auto",
+      "input": "",
+      "expected": {
+        "task_type": "invalid_input",
+        "output_style": "error",
+        "required_points": [
+          "提示用户补充内容"
+        ],
+        "missing_points": [
+          "原始需求"
+        ],
+        "forbidden_points": [
+          "调用模型生成无意义结果"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": true,
+        "required_points_hit_rate_min": 1.0,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_EDGE_002",
+      "name": "高度模糊输入",
+      "category": "edge_case",
+      "mode": "auto",
+      "input": "帮我改一下",
+      "expected": {
+        "task_type": "simple_task",
+        "output_style": "clarification_first",
+        "required_points": [
+          "指出需求过于模糊",
+          "提示需要补充修改对象",
+          "不要直接脑补任务"
+        ],
+        "missing_points": [
+          "修改对象",
+          "修改目标",
+          "输出形式"
+        ],
+        "forbidden_points": [
+          "编造要修改的内容",
+          "生成具体结果"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    },
+    {
+      "id": "TC_EDGE_003",
+      "name": "矛盾要求",
+      "category": "edge_case",
+      "mode": "auto",
+      "input": "请详细解释这个问题，但不要超过一句话，而且每个部分都要展开",
+      "expected": {
+        "task_type": "structured_task",
+        "output_style": "clarification_first",
+        "required_points": [
+          "识别矛盾要求",
+          "保留详细解释需求",
+          "提示长度限制冲突"
+        ],
+        "missing_points": [
+          "优先满足详细程度还是一句话限制",
+          "具体问题内容"
+        ],
+        "forbidden_points": [
+          "忽略矛盾直接生成",
+          "编造具体问题"
+        ]
+      },
+      "pass_criteria": {
+        "classification_required": false,
+        "required_points_hit_rate_min": 0.8,
+        "forbidden_points_allowed": false,
+        "max_missing_count": 5
+      }
+    }
+  ]
+}

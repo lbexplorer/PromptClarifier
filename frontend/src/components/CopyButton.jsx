@@ -26,6 +26,7 @@ export default function CopyButton({ label, value, onCopied, disabled }) {
 
   return (
     <button type="button" className="secondary-button" onClick={handleCopy} disabled={disabled}>
+      <span aria-hidden="true">□</span>
       {label}
     </button>
   );

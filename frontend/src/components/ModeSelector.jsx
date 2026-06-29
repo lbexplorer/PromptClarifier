@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import Icon from "./Icon.jsx";
 
 const modes = [
   {
     value: "auto",
     label: "自动判断",
-    description: "自动选择合适的优化方式",
+    description: "根据输入内容自动选择最合适的优化策略",
   },
   {
     value: "basic",
     label: "基础优化",
-    description: "适合快速的日常优化，消除模糊表达，补充关键信息，让提示词更清晰明确",
+    description: "适合日常需求，消除模糊表达并补齐关键信息",
   },
   {
     value: "professional",
@@ -19,7 +20,7 @@ const modes = [
   {
     value: "planning",
     label: "步骤规划",
-    description: "把复杂需求拆成阶段、步骤、交付物与验收标准",
+    description: "将复杂任务拆解为阶段、步骤、交付物与验收标准",
   },
 ];
 
@@ -72,8 +73,7 @@ export default function ModeSelector({ value, onChange }) {
   }
 
   return (
-    <div className="field mode-field" ref={containerRef}>
-      <span id="mode-selector-label">优化提示词</span>
+    <div className="mode-field" ref={containerRef}>
       <button
         type="button"
         className="mode-trigger"
@@ -83,9 +83,7 @@ export default function ModeSelector({ value, onChange }) {
         onClick={() => setIsOpen((open) => !open)}
       >
         <span className="mode-trigger-label">{selectedMode.label}</span>
-        <span className="mode-trigger-icon" aria-hidden="true">
-          ▾
-        </span>
+        <Icon name="chevronDown" className="mode-trigger-icon" size={16} />
       </button>
 
       {isOpen && (
@@ -107,9 +105,7 @@ export default function ModeSelector({ value, onChange }) {
                   <small>{mode.description}</small>
                 </span>
                 {isSelected && (
-                  <span className="mode-option-check" aria-hidden="true">
-                    ✓
-                  </span>
+                  <Icon name="check" className="mode-option-check" size={18} />
                 )}
               </button>
             );
