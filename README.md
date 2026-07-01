@@ -8,7 +8,7 @@ PromptClarifier 是一个面向日常 AI 使用场景的需求澄清与提示词
 
 本项目适合用于 ChatGPT、Claude、豆包、Codex 等 AI 工具的提示词优化场景。
 
-当前版本进入第二阶段稳定版：前端输入原始需求并手动选择优化方向，调用后端 `POST /api/optimize`，后端可通过 `.env` 接入 OpenAI-compatible 大模型服务，返回真实提示词优化结果和需求澄清；未配置模型时仍可使用 Mock 结果进行本地调试。后端已将提示词选择统一为 `mode` 单一路由，并按 `prompts/modes/<mode>/system.md` 管理模式系统提示词。
+当前版本进入第二阶段稳定版：前端输入原始需求并手动选择优化方向，调用后端 `POST /api/optimize`，后端可通过 `.env` 接入 OpenAI-compatible 大模型服务，返回真实提示词优化结果和需求澄清；未配置模型时仍可使用 Mock 结果进行本地调试。后端已将提示词选择统一为 `mode` 单一路由，并按 `prompts/modes/<mode>/system.md` 管理模式系统提示词。优化主流程已接入 LangGraph Skeleton，由 `OptimizationGraph` 编排 mode 解析、提示词生成和响应组装，当前仍保持原有 API 响应结构和默认单次生成行为。
 
 ## 快速开始
 
@@ -49,6 +49,14 @@ PRO_MODEL_TASK_TYPES=structured_task,engineering_task
 - `ENABLE_PRO_MODEL_ROUTING=true` 时，命中 `PRO_MODEL_TASK_TYPES` 的任务会使用 `LLM_PRO_MODEL`。
 
 ### 1. 一键启动（推荐开发）
+
+Windows 下可直接双击项目根目录的：
+
+```text
+启动项目.bat
+```
+
+该脚本会调用 `start-dev.ps1`，分别打开后端和前端终端窗口。
 
 在项目根目录执行：
 
@@ -204,12 +212,13 @@ npm run build
 
 ## 技术栈
 
-第一阶段 MVP 采用：
+当前版本采用：
 
 | 模块 | 技术 |
 |---|---|
 | 前端 | React + Vite |
 | 后端 | FastAPI |
+| 工作流编排 | LangGraph Skeleton |
 | 模型调用 | OpenAI-compatible Chat Completions，未配置时回退 Mock |
 | 配置管理 | `.env` |
 | 部署方式 | 本地运行，后续可 Docker 化 |
@@ -223,6 +232,7 @@ prompt-clarifier/
 │   ├── app/
 │   │   ├── main.py
 │   │   ├── api/
+│   │   ├── graphs/
 │   │   ├── schemas/
 │   │   └── services/
 │   ├── requirements.txt

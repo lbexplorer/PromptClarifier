@@ -9,7 +9,8 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 from app.api.optimize import debug_messages, evaluate, optimize
-from app.schemas.optimize_schema import Clarification, EvaluationRequest, OptimizeRequest
+from app.graphs.optimization_graph import run_optimization_graph
+from app.schemas.optimize_schema import Clarification, EvaluationRequest, OptimizeRequest, OptimizeResponse
 from app.services.llm_client import (
     LLMClientError,
     build_messages,
@@ -53,6 +54,19 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertTrue(response.clarification.confirmed)
         self.assertIn("【优化后提示词】", response.full_text)
         self.assertIn("【需求澄清】", response.full_text)
+        self.assertIsNone(response.evaluation)
+
+    def test_optimization_graph_returns_existing_optimize_response_shape(self):
+        request = OptimizeRequest(raw_prompt="请拆成阶段、步骤、交付物和验收标准", mode="auto")
+
+        response = run_optimization_graph(request)
+
+        self.assertIsInstance(response, OptimizeResponse)
+        self.assertEqual(response.mode, "planning")
+        self.assertEqual(response.task_type, "structured_task")
+        self.assertEqual(response.model, "Mock")
+        self.assertTrue(response.optimized_prompt)
+        self.assertIn("【优化后提示词】", response.full_text)
         self.assertIsNone(response.evaluation)
 
     def test_history_store_persists_records_to_json_file(self):
@@ -194,7 +208,7 @@ class PromptClarifierMvpTest(unittest.TestCase):
             },
             clear=False,
         ):
-            with patch("app.services.prompt_optimizer.generate_llm_result") as generate_result:
+            with patch("app.graphs.optimization_graph.generate_llm_result") as generate_result:
                 generate_result.return_value = (
                     "优化结果",
                     Clarification(confirmed=["目标"], missing=["细节"]),
