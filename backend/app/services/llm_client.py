@@ -178,6 +178,63 @@ def generate_llm_result(raw_prompt: str, mode: str, task_type: str) -> tuple[str
     return optimized_prompt, clarification
 
 
+def generate_llm_result_stream(raw_prompt: str, mode: str, task_type: str):
+    """Generate an optimized prompt as token events plus a final payload.
+
+    The non-streaming API remains the compatibility path. This generator uses
+    the same prompt contract and final schema, but emits `optimized_prompt`
+    deltas as soon as they can be extracted from the streamed JSON response.
+    """
+    provider = _env_value("LLM_PROVIDER", "mock").lower()
+    api_key = _env_value("LLM_API_KEY")
+    model = _select_model(task_type)
+
+    if provider in {"", "mock"} or not api_key or not model:
+        optimized_prompt, clarification = generate_mock_result(raw_prompt, mode, task_type)
+        for chunk in _chunk_text(optimized_prompt):
+            yield {"type": "token", "text": chunk}
+        yield {
+            "type": "final",
+            "optimized_prompt": optimized_prompt,
+            "clarification": clarification,
+        }
+        return
+
+    content_parts: list[str] = []
+    extractor = _OptimizedPromptStreamExtractor()
+    for delta in _post_chat_completion_stream(raw_prompt, mode, task_type):
+        content_parts.append(delta)
+        optimized_delta = extractor.feed(delta)
+        if optimized_delta:
+            yield {"type": "token", "text": optimized_delta}
+
+    payload = _parse_json_content("".join(content_parts))
+    optimized_prompt = str(payload.get("optimized_prompt", "")).strip()
+    clarification_data = payload.get("clarification", {})
+    confirmed = clarification_data.get("confirmed", [])
+    missing = clarification_data.get("missing", [])
+
+    if not optimized_prompt or not isinstance(confirmed, list) or not isinstance(missing, list):
+        raise LLMClientError("LLM response does not match expected schema.")
+
+    # If the incremental extractor missed escaped or delayed content, send the
+    # remaining suffix so the visible stream converges before the final event.
+    if optimized_prompt.startswith(extractor.emitted_text):
+        remaining = optimized_prompt[len(extractor.emitted_text) :]
+        if remaining:
+            yield {"type": "token", "text": remaining}
+
+    clarification = Clarification(
+        confirmed=[str(item) for item in confirmed if str(item).strip()],
+        missing=[str(item) for item in missing if str(item).strip()],
+    )
+    yield {
+        "type": "final",
+        "optimized_prompt": optimized_prompt,
+        "clarification": clarification,
+    }
+
+
 def select_model_label(task_type: str) -> str:
     """Return the user-facing model label selected for a request.
 
@@ -434,6 +491,25 @@ def _post_chat_completion(raw_prompt: str, mode: str, task_type: str) -> dict:
     return _parse_json_content(content)
 
 
+def _post_chat_completion_stream(raw_prompt: str, mode: str, task_type: str):
+    """Call a streaming OpenAI-compatible chat completion endpoint."""
+    base_url = _env_value("LLM_BASE_URL", DEFAULT_OPENAI_BASE_URL).rstrip("/")
+    model = _select_model(task_type)
+    endpoint = f"{base_url}/chat/completions"
+    body = {
+        "model": model,
+        "messages": build_messages(raw_prompt, mode, task_type),
+        "temperature": _env_float("LLM_TEMPERATURE", 0.3),
+        "response_format": {"type": "json_object"},
+        "stream": True,
+    }
+    max_tokens = _env_int("LLM_MAX_TOKENS")
+    if max_tokens is not None:
+        body["max_tokens"] = int(max_tokens)
+
+    yield from _send_chat_completion_stream_request(endpoint, body)
+
+
 def _send_chat_completion_request(endpoint: str, body: dict) -> dict:
     """Send the HTTP request to the configured chat completion endpoint.
 
@@ -473,6 +549,52 @@ def _send_chat_completion_request(endpoint: str, body: dict) -> dict:
         return json.loads(response_body)
     except json.JSONDecodeError as exc:
         raise LLMClientError("LLM provider returned invalid JSON.") from exc
+
+
+def _send_chat_completion_stream_request(endpoint: str, body: dict):
+    """Yield text deltas from an OpenAI-compatible SSE response."""
+    api_key = _env_value("LLM_API_KEY")
+    timeout = _env_float("LLM_TIMEOUT", 30)
+    encoded_body = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    http_request = request.Request(
+        endpoint,
+        data=encoded_body,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        with request.urlopen(http_request, timeout=timeout) as response:
+            while True:
+                raw_line = response.readline()
+                if not raw_line:
+                    break
+
+                line = raw_line.decode("utf-8", errors="ignore").strip()
+                if not line or line.startswith(":") or not line.startswith("data:"):
+                    continue
+
+                data = line.removeprefix("data:").strip()
+                if data == "[DONE]":
+                    break
+
+                try:
+                    payload = json.loads(data)
+                except json.JSONDecodeError as exc:
+                    raise LLMClientError("LLM provider returned invalid stream JSON.") from exc
+
+                delta = payload.get("choices", [{}])[0].get("delta", {})
+                content = delta.get("content") or ""
+                if content:
+                    yield str(content)
+    except error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="ignore")
+        raise LLMClientError(f"LLM request failed with HTTP {exc.code}: {detail}") from exc
+    except OSError as exc:
+        raise LLMClientError(f"LLM request failed: {exc}") from exc
 
 
 def _parse_json_content(content: str) -> dict:
@@ -531,4 +653,97 @@ def _select_model(task_type: str) -> str:
         return pro_model
 
     return default_model
+
+
+def _chunk_text(text: str, size: int = 12):
+    for index in range(0, len(text), size):
+        yield text[index : index + size]
+
+
+class _OptimizedPromptStreamExtractor:
+    """Best-effort incremental extractor for the JSON `optimized_prompt` value."""
+
+    key = '"optimized_prompt"'
+
+    def __init__(self) -> None:
+        self.raw_text = ""
+        self.value_start: int | None = None
+        self.emitted_text = ""
+
+    def feed(self, chunk: str) -> str:
+        self.raw_text += chunk
+        if self.value_start is None:
+            self.value_start = self._find_value_start()
+            if self.value_start is None:
+                return ""
+
+        decoded, _complete = _decode_json_string_prefix(self.raw_text, self.value_start)
+        if len(decoded) <= len(self.emitted_text):
+            return ""
+
+        delta = decoded[len(self.emitted_text) :]
+        self.emitted_text = decoded
+        return delta
+
+    def _find_value_start(self) -> int | None:
+        key_index = self.raw_text.find(self.key)
+        if key_index < 0:
+            return None
+
+        colon_index = self.raw_text.find(":", key_index + len(self.key))
+        if colon_index < 0:
+            return None
+
+        index = colon_index + 1
+        while index < len(self.raw_text) and self.raw_text[index].isspace():
+            index += 1
+
+        if index >= len(self.raw_text) or self.raw_text[index] != '"':
+            return None
+
+        return index + 1
+
+
+def _decode_json_string_prefix(text: str, start: int) -> tuple[str, bool]:
+    result: list[str] = []
+    index = start
+    escaped = False
+
+    while index < len(text):
+        char = text[index]
+        if escaped:
+            if char == "u":
+                hex_part = text[index + 1 : index + 5]
+                if len(hex_part) < 4:
+                    break
+                try:
+                    result.append(chr(int(hex_part, 16)))
+                except ValueError:
+                    result.append(f"\\u{hex_part}")
+                index += 5
+                escaped = False
+                continue
+
+            result.append(
+                {
+                    '"': '"',
+                    "\\": "\\",
+                    "/": "/",
+                    "b": "\b",
+                    "f": "\f",
+                    "n": "\n",
+                    "r": "\r",
+                    "t": "\t",
+                }.get(char, char)
+            )
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == '"':
+            return "".join(result), True
+        else:
+            result.append(char)
+        index += 1
+
+    return "".join(result), False
 

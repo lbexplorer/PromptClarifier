@@ -12,6 +12,89 @@
 
 ---
 
+## 目标工作流总览
+
+PromptClarifier 引入 LangGraph 后采用双链路设计：默认快速链路负责稳定、快速地产生优化结果；迭代优化链路只在用户主动分析、追求更高质量或规则判断需要修复时触发。
+
+### Lane 1：快速链路 Fast Path
+
+默认 `/api/optimize` 只走快速链路：
+
+```text
+用户输入原始需求
+    ↓
+Graph State 初始化
+    ↓
+Mode Router Node
+    ↓
+Requirement Parser Node
+    ↓
+Prompt Generator Node
+    ↓
+Self-Check Node
+    ↓
+Finalize / 结果输出
+```
+
+节点职责：
+
+- `Graph State 初始化`：写入 `raw_prompt`、`mode`、`quality_mode`、`iteration`、`trace` 等运行时字段。
+- `Mode Router Node`：识别 `auto / basic / professional / planning`，写入 `resolved_mode`。
+- `Requirement Parser Node`：基于 LLM + fallback 抽取 `intent`、`constraints`、`required_actions`、`outputs`、`missing_info` 等结构化字段。
+- `Prompt Generator Node`：基于 `parsed_requirement` 与 mode 模板生成 `optimized_prompt` 和 `clarification`。
+- `Self-Check Node`：本地规则校验约束、动作、输出和关键字段是否遗漏。
+- `Finalize Node`：输出优化后 Prompt、Clarification、状态和必要的调试信息。
+
+快速链路设计约束：
+
+- 默认响应更快。
+- 不是所有节点都调用 LLM。
+- 规则节点本地执行，优先保证可控和低成本。
+- `Self-Check` 只做轻量检测，不在默认链路中自动多轮重写。
+
+### Lane 2：迭代优化链路 Iterative Path
+
+迭代优化链路按需触发，不作为普通优化的默认路径：
+
+```text
+Prompt Evaluator Node
+    ↓
+Need Refine?
+    ├─ No → Finalize / 最终版本输出
+    └─ Yes
+         ↓
+      Prompt Refiner Node
+         ↓
+      Re-evaluate / 回到评估节点
+         ↓
+      达标后 Finalize / 新版本输出
+```
+
+节点职责：
+
+- `Prompt Evaluator Node`：复用规则评估、Embedding Semantic、LLM Judge 和 Final Score 体系。
+- `Need Refine?`：基于分数、遗漏约束、风险等级和迭代次数判断是否需要修复。
+- `Prompt Refiner Node`：根据评估问题定向修复上一版 Prompt。
+- `Re-evaluate Node`：重新评估新版本，更新评分和问题清单。
+- `Human-in-the-loop / Interrupt`：在迭代链路稳定后作为增强节点引入，当修复方向不确定、缺少外部材料或多轮效果不佳时，允许用户确认方向、补充信息或选择修复策略。
+- `Finalize Node`：输出优化后 Prompt、Clarification 和新版本。
+
+迭代链路设计约束：
+
+- 默认不自动进入迭代链路。
+- Refiner 和 LLM Judge 必须可选，避免拖慢普通优化。
+- 每次迭代必须有停止条件，避免无限循环。
+- 版本历史需要区分 V1 / V2 / 最终版本。
+
+### 节点类型约定
+
+- 蓝色节点：规则 / 路由节点，默认本地执行。
+- 紫色节点：LLM 节点，可能调用模型，应控制调用次数。
+- 绿色节点：Human-in-the-loop 节点，需要用户确认或补充。
+- 虚线流程：可选流程或反馈回路，不进入默认普通优化链路。
+
+---
+
 ## Phase 0：接入边界确认
 
 **目标**
@@ -81,10 +164,10 @@
 
 **验收标准**
 
-- 能识别用户原始需求中的硬约束、输出要求和关键动作。
-- 模型解析失败时仍能返回可用结果。
-- `parsed_requirement` 不破坏现有 API 兼容性。
-- 覆盖典型约束保留测试。
+- 已完成：能识别用户原始需求中的硬约束、输出要求和关键动作。
+- 已完成：模型解析失败或 Mock 模式下仍能通过 deterministic fallback 返回可用结果。
+- 已完成：`parsed_requirement` 写入 Graph state，不破坏现有 API 兼容性。
+- 已完成：覆盖路径、术语、章节位置、验证约束和原文句子的保留测试。
 
 ---
 
@@ -92,70 +175,109 @@
 
 **目标**
 
-在生成结果后进行轻量本地检查，优先发现硬约束、输出要求和关键动作遗漏。
+在快速链路中加入本地 Self-Check，在生成结果后检查硬约束、输出要求和关键动作是否遗漏。
 
 **任务**
 
 - 新增 `self_check_node`。
-- 检查 `constraints`、`required_actions`、`outputs` 是否在 `optimized_prompt` 中覆盖。
-- 将严重遗漏写入 `warnings` 和 `self_check`。
+- 基于当前 `ParsedRequirement` 主字段检查 `key_facts`、`actions`、`constraints`、`outputs` 中的高价值信息是否在 `optimized_prompt` 中覆盖。
+- 优先检查 `preserve=exact` 或 `importance=high` 的槽位。
+- 将遗漏项写入 `warnings` 和 `self_check`。
 - 默认不调用 LLM。
-- 为后续 Refiner 保留明确的问题列表。
+- 不在默认链路中自动重写，只为后续 Evaluator / Refiner 保留明确问题列表。
 
 **验收标准**
 
-- 原始需求中的明确硬约束遗漏时能被标记。
-- 默认优化速度无明显下降。
-- SelfCheck 结果可用于 debug 或后续修复链路。
+- 已完成：原始需求中的明确高价值字段遗漏时能被标记。
+- 已完成：SelfCheck 仅本地执行，不调用 LLM，不自动重写优化结果。
+- 已完成：`self_check_node` 已进入快速链路，流程变为 `detect_mode -> parse_requirement -> generate_prompt -> self_check -> finalize`。
+- 已完成：`/api/debug/messages` 返回 `self_check` 预览；默认 `/api/optimize` 响应结构保持不变。
 
 ---
 
-## Phase 4：Human-in-the-loop
+## Phase 4：迭代优化链路
 
 **目标**
 
-当需求缺少核心输入时，Graph 能暂停并请求用户补充，而不是盲目生成。
+实现从 V1 到 V2 的迭代优化闭环：基于原始提示词、结构化需求、SelfCheck 和分析结果，对上一版优化提示词进行定向修复。
 
 **任务**
 
-- 在 `parse_requirement_node` 后增加条件判断。
-- 定义 `waiting_user` 状态响应。
-- 新增或扩展 resume 接口，用于用户补充后继续执行。
-- 前端新增轻量确认卡片，展示问题并提交补充信息。
-- 保存必要的 `run_id` 和中间状态。
-
-**验收标准**
-
-- 缺少正文、目标格式、输入材料等核心信息时返回待补充状态。
-- 用户补充后可继续原流程。
-- 普通完整需求不进入等待状态。
-
----
-
-## Phase 5：迭代优化 Refiner
-
-**目标**
-
-基于 SelfCheck 或评估结果，对提示词进行定向修复，形成 V1 到 V2 的优化闭环。
-
-**任务**
-
-- 新增 `refine_prompt_node`。
-- 根据 `self_check` 或 `evaluation` 的问题生成修复指令。
+- 新增迭代优化入口，用于用户主动触发“继续优化”。
+- 构建 `iteration_context`，至少包含：
+  - `raw_prompt`
+  - `parsed_requirement`
+  - `previous_optimized_prompt`
+  - `self_check`
+  - `evaluation`
+  - `user_feedback`
+  - `mode`
+  - `task_type`
+  - `version`
+- 复用已有分析模块：如果用户已生成 `evaluation`，迭代链路直接使用；如果没有，则按需调用 `evaluate_prompt()`。
+- 新增 `prompt_evaluator_node` 或迭代准备逻辑，复用现有规则评估、Embedding Semantic、LLM Judge 和 Final Score。
+- 新增 `need_refine` 条件判断，基于 `self_check`、`evaluation`、用户反馈和版本次数判断是否需要修复。
+- 新增 `refine_prompt_node`，根据问题清单生成修复指令并调用模型生成 V2。
+- 引入多候选生成策略，默认生成 3 个候选：
+  - `constraint_recovery`：优先恢复路径、术语、原句、硬约束和遗漏项。
+  - `structure_actionability`：优先提升结构、步骤清晰度和可执行性。
+  - `concise_integrated`：在不丢关键事实的前提下提升简洁度和整体表达。
+- 新增 `re_evaluate_node`，对 V2 重新运行 SelfCheck 和 Evaluation。
+- 新增 `quality_gate`，对每个候选执行质量门控：
+  - 硬约束不退化。
+  - 分数至少达到最小提升阈值。
+  - 语义风险不升高。
+  - 拒绝原因必须可解释。
+- 从通过门控的候选中选择最佳版本；如果全部候选被拒绝，则保留上一版本并返回拒绝原因。
+- 保存 V1 / V2 版本记录，确保历史记录能区分不同版本。
 - 设置停止条件：
   - 分数达到阈值。
   - 关键约束无遗漏。
-  - 达到最大迭代次数。
+  - 达到最大迭代次数：最多迭代 3 轮，即允许 V1 -> V2、V2 -> V3、V3 -> V4，V4 后停止继续生成，避免无限循环。
   - 分数提升低于阈值。
-- 自动迭代默认关闭，仅在质量优先模式或手动触发时启用。
-- 保存 V1 / V2 版本记录。
+- 自动迭代默认关闭，仅在用户主动继续优化、质量优先模式或用户主动分析后触发。
 
 **验收标准**
 
-- Refiner 是定向修复，不是无约束重写。
+- 能基于 V1 生成 V2，且 V2 是定向修复，不是无约束重写。
+- 已完成：迭代链路支持 1-3 个候选，默认 3 个候选，并通过 Quality Gate 选择最佳可接受版本。
+- 已完成：候选不满足硬约束、分数提升、风险控制要求时不会覆盖上一版本。
+- 迭代优化必须使用 `raw_prompt` 和 `parsed_requirement` 作为质量锚点，避免沿着 V1 的错误继续偏移。
+- 已有 `evaluation` 能作为迭代上下文复用；没有 `evaluation` 时可按需调用分析模块。
+- V2 生成后会重新运行 SelfCheck 和 Evaluation。
 - 不出现无限循环。
-- 普通优化请求不会默认变慢。
+- 普通 `/api/optimize` 请求不会默认变慢。
 - 历史记录能区分不同版本。
+
+---
+
+## Phase 5：Human-in-the-loop
+
+**目标**
+
+在已完成的迭代优化链路中引入轻量 Human-in-the-loop，使用户能在生成候选前确认方向、补充信息或选择修复策略，从而提升 V2 / V3 的质量。
+
+**任务**
+
+- 已完成：在候选生成前增加 Human Guidance 决策层，流程为 `build iteration_context -> guidance_required? -> generate candidates -> quality_gate`。
+- 已完成：扩展 `/api/iterate`，支持 `guidance_answer`；首次需要用户参与时返回 `status="guidance_required"`，不生成候选。
+- 已完成：新增规则型 `human_guidance` 服务，基于 SelfCheck、Evaluation、Quality Gate 拒绝原因和用户反馈生成 2-3 个推荐选项。
+- 已完成：采用“选项驱动 + 少量补充问题”模式，每个选项包含 `id / label / description / source / priority / recommended`。
+- 已完成：用户提交 guidance 后，将选择项和自由补充合并进本轮 refinement instruction，再进入 Phase 4 的多候选生成和 Quality Gate。
+- 已完成：第一版不新增服务端 run store；前端保存待继续请求，并携带 `guidance_answer` 重新提交 `/api/iterate`。
+- 已完成：前端新增 Human Guidance 卡片，展示推荐方向、来源和自由输入框。
+- 已完成：前端新增迭代进度面板，展示 `构建上下文 -> 用户引导 -> 生成候选 -> 质量评估 -> 选择版本`。
+- 已完成：快速优化仍走 `/api/optimize`，迭代优化走 `/api/iterate`，普通快速链路不受 HITL 影响。
+- 用户已生成的分析结果作为 HITL 和迭代优化上下文复用；没有分析结果时，迭代链路可按需调用分析模块。
+
+**验收标准**
+
+- 已完成：无明确用户反馈且存在多个低分维度或 SelfCheck 遗漏时返回待确认状态。
+- 已完成：修复方向存在多种合理选择时，系统能提出明确、少量、可回答的推荐选项。
+- 已完成：用户补充后可继续原迭代流程，并进入多候选 + Quality Gate。
+- 已完成：用户已提供明确反馈时不触发 guidance，直接进入候选生成。
+- 已完成：默认快速链路不因可选 HITL 能力变慢。
+- 已完成：HITL 不重新实现分析逻辑，而是复用 `self_check`、`evaluation`、`quality_gate` 和用户反馈。
 
 ---
 
@@ -174,6 +296,7 @@
   - latency
   - warnings
   - model used
+- trace 需要区分 Fast Path、Iterative Path、Human-in-the-loop 和反馈回路。
 - 新增 Graph debug 接口或扩展现有 DebugPanel 数据源。
 - 前端 DebugPanel 展示 Graph 执行路径和节点结果。
 - 后续可选接入 LangSmith。
@@ -191,15 +314,18 @@
 1. 先执行 Phase 0 和 Phase 1，完成 Graph 架构切换。
 2. 再执行 Phase 2，提升结构化需求理解能力。
 3. 之后执行 Phase 3，用本地规则检查约束遗漏。
-4. Human-in-the-loop、Refiner 和 Trace 分别作为独立阶段推进。
+4. 再执行 Phase 4，实现 Evaluator → Refiner → Re-evaluate 的迭代优化链路。
+5. 执行 Phase 5，为迭代链路补充 Human-in-the-loop / Interrupt。
+6. 执行 Phase 6，补全 Trace 与可观测性。
 
 下一张开发任务建议：
 
 ```text
-实现 Phase 1：OptimizationGraph Skeleton。
-新增 LangGraph 依赖和 backend/app/graphs/optimization_graph.py，
-将现有 /api/optimize 内部流程迁移到 Graph 调度，
-但保持 OptimizeRequest/OptimizeResponse 完全兼容。
-不新增 Parser、SelfCheck、Refiner，不改前端 UI。
-完成后运行后端测试和前端构建，并更新 README 与 docs/开发记录.md。
+实现 Phase 4：迭代优化链路。
+新增用户主动触发的继续优化入口，
+基于 raw_prompt、parsed_requirement、self_check、evaluation 和用户反馈构建 iteration_context，
+生成定向修复指令并产出 V2，
+复用已有分析结果或按需调用 evaluate_prompt()，
+暂不实现 Human-in-the-loop。
+完成后运行后端测试和前端构建。
 ```

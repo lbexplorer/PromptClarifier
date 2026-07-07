@@ -4,9 +4,11 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from app.schemas.optimize_schema import Clarification, OptimizeRequest, OptimizeResponse
+from app.schemas.optimize_schema import Clarification, OptimizeRequest, OptimizeResponse, ParsedRequirement, SelfCheckResult
 from app.services.llm_client import generate_llm_result, select_model_label
 from app.services.mode_detector import ManualModeDetector
+from app.services.requirement_parser import format_generation_input_with_requirement, parse_requirement
+from app.services.requirement_self_check import run_requirement_self_check
 
 
 class OptimizationState(TypedDict, total=False):
@@ -17,6 +19,8 @@ class OptimizationState(TypedDict, total=False):
     resolved_mode: str
     task_type: str
     model: str
+    parsed_requirement: ParsedRequirement
+    self_check: SelfCheckResult
     optimized_prompt: str
     clarification: Clarification
     full_text: str
@@ -58,8 +62,9 @@ def detect_mode_node(state: OptimizationState) -> OptimizationState:
 
 def generate_prompt_node(state: OptimizationState) -> OptimizationState:
     started_at = perf_counter()
+    generation_input = format_generation_input_with_requirement(state["raw_prompt"], state.get("parsed_requirement"))
     optimized_prompt, clarification = generate_llm_result(
-        state["raw_prompt"],
+        generation_input,
         state["resolved_mode"],
         state["task_type"],
     )
@@ -72,6 +77,45 @@ def generate_prompt_node(state: OptimizationState) -> OptimizationState:
             node="generate_prompt_node",
             started_at=started_at,
             summary=f"generated {len(optimized_prompt)} chars",
+        ),
+    }
+
+
+def parse_requirement_node(state: OptimizationState) -> OptimizationState:
+    started_at = perf_counter()
+    parsed_requirement = parse_requirement(
+        state["raw_prompt"],
+        state["resolved_mode"],
+        state["task_type"],
+    )
+
+    return {
+        "parsed_requirement": parsed_requirement,
+        "trace": _append_trace(
+            state,
+            node="parse_requirement_node",
+            started_at=started_at,
+            summary=f"parsed intent: {parsed_requirement.intent[:80]}",
+        ),
+    }
+
+
+def self_check_node(state: OptimizationState) -> OptimizationState:
+    started_at = perf_counter()
+    self_check = run_requirement_self_check(
+        state.get("optimized_prompt", ""),
+        state.get("parsed_requirement"),
+    )
+    warnings = [*state.get("warnings", []), *self_check.warnings]
+
+    return {
+        "self_check": self_check,
+        "warnings": warnings,
+        "trace": _append_trace(
+            state,
+            node="self_check_node",
+            started_at=started_at,
+            summary=f"missing {len(self_check.missing_items)} of {len(self_check.checked_items)} checked items",
         ),
     }
 
@@ -114,12 +158,16 @@ def finalize_node(state: OptimizationState) -> OptimizationState:
 def _build_optimization_graph():
     workflow = StateGraph(OptimizationState)
     workflow.add_node("detect_mode", detect_mode_node)
+    workflow.add_node("parse_requirement", parse_requirement_node)
     workflow.add_node("generate_prompt", generate_prompt_node)
+    workflow.add_node("self_check", self_check_node)
     workflow.add_node("finalize", finalize_node)
 
     workflow.set_entry_point("detect_mode")
-    workflow.add_edge("detect_mode", "generate_prompt")
-    workflow.add_edge("generate_prompt", "finalize")
+    workflow.add_edge("detect_mode", "parse_requirement")
+    workflow.add_edge("parse_requirement", "generate_prompt")
+    workflow.add_edge("generate_prompt", "self_check")
+    workflow.add_edge("self_check", "finalize")
     workflow.add_edge("finalize", END)
 
     return workflow.compile()

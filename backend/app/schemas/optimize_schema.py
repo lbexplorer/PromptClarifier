@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class OptimizeRequest(BaseModel):
@@ -24,6 +24,56 @@ class EvaluationRequest(BaseModel):
     evaluator_mode: str = Field("rule_embedding_judge", description="评估器组合模式")
 
 
+class HumanGuidanceOption(BaseModel):
+    """One user-selectable guidance option for iterative optimization."""
+
+    id: str
+    label: str
+    description: str
+    source: str
+    priority: str = "medium"
+    recommended: bool = False
+
+
+class HumanGuidanceAnswer(BaseModel):
+    """User-selected guidance for resuming iterative optimization."""
+
+    selected_options: list[str] = Field(default_factory=list)
+    custom_feedback: str = ""
+    skipped: bool = False
+
+
+class HumanGuidanceResponse(BaseModel):
+    """Human-in-the-loop guidance payload returned by /api/iterate."""
+
+    required: bool = False
+    reason: str = ""
+    context_summary: str = ""
+    options: list[HumanGuidanceOption] = Field(default_factory=list)
+    free_text_enabled: bool = True
+
+
+class IterationRequest(BaseModel):
+    """Request body accepted by POST /api/iterate."""
+
+    raw_prompt: str = Field(..., description="用户输入的原始需求")
+    previous_optimized_prompt: str = Field(..., description="上一版优化后提示词")
+    mode: str = Field("basic", description="上一版提示词对应的优化模式")
+    task_type: str = Field("simple_task", description="上一版提示词对应的任务类型")
+    version: int = Field(1, description="上一版版本号")
+    user_feedback: str = Field("", description="用户对上一版的补充反馈或下一轮关注点")
+    evaluator_mode: str = Field("rule_embedding_judge", description="迭代链路使用的评估器组合模式")
+    evaluation: "PromptEvaluation | None" = Field(None, description="用户已生成的上一版分析结果，可复用")
+    previous_quality_gate: "QualityGateResult | None" = Field(None, description="上一轮迭代质量门控结果，可用于生成 HITL 引导")
+    candidate_count: int = Field(3, description="本轮迭代候选数量，后端限制为 1..3")
+    guidance_answer: HumanGuidanceAnswer | None = Field(None, description="用户对 Human Guidance 的选择和补充")
+
+    @field_validator("candidate_count")
+    @classmethod
+    def clamp_candidate_count(cls, value: int) -> int:
+        return min(3, max(1, int(value or 1)))
+
+
 class Clarification(BaseModel):
     """Clarification summary returned with every optimized prompt.
 
@@ -34,6 +84,43 @@ class Clarification(BaseModel):
 
     confirmed: list[str]
     missing: list[str]
+
+
+class ParsedRequirement(BaseModel):
+    """Structured requirement extracted before prompt generation."""
+
+    intent: str = ""
+    task_type: str = "simple_task"
+    key_facts: list[dict[str, str]] = Field(default_factory=list)
+    actions: list[dict[str, str]] = Field(default_factory=list)
+    constraints: list[dict[str, str]] = Field(default_factory=list)
+    outputs: list[str] = Field(default_factory=list)
+    variables: list[dict[str, str]] = Field(default_factory=list)
+    missing: list[dict[str, str]] = Field(default_factory=list)
+    summary: str = ""
+    required_actions: list[str] = Field(default_factory=list)
+    missing_info: list[str] = Field(default_factory=list)
+    file_paths: list[str] = Field(default_factory=list)
+    source_terms: list[str] = Field(default_factory=list)
+    original_sentences: list[str] = Field(default_factory=list)
+
+
+class SelfCheckItem(BaseModel):
+    """One required item checked against the optimized prompt."""
+
+    source: str
+    value: str
+    reason: str
+    severity: str = "warning"
+
+
+class SelfCheckResult(BaseModel):
+    """Local rule-based coverage check for parser requirements."""
+
+    passed: bool = True
+    checked_items: list[SelfCheckItem] = Field(default_factory=list)
+    missing_items: list[SelfCheckItem] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class EvaluationMetric(BaseModel):
@@ -111,6 +198,69 @@ class OptimizeResponse(BaseModel):
     evaluation: PromptEvaluation | None = None
 
 
+class IterationDecision(BaseModel):
+    """Decision summary for one refinement pass."""
+
+    should_refine: bool
+    reasons: list[str] = Field(default_factory=list)
+    stopping_reason: str | None = None
+
+
+class QualityGateResult(BaseModel):
+    """Quality gate comparison result for one iteration candidate."""
+
+    status: str
+    previous_score: int
+    candidate_score: int
+    score_delta: int
+    previous_missing_count: int
+    candidate_missing_count: int
+    risk_change: str
+    reasons: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    blocking_issues: list[str] = Field(default_factory=list)
+
+
+class IterationCandidate(BaseModel):
+    """One generated candidate in an iterative optimization pass."""
+
+    candidate_id: str
+    strategy: str
+    optimized_prompt: str
+    clarification: Clarification
+    evaluation: PromptEvaluation
+    self_check: SelfCheckResult
+    quality_gate: QualityGateResult
+    selected: bool = False
+
+
+class IterationResponse(BaseModel):
+    """Response body returned by the iterative optimization endpoint."""
+
+    status: str = "completed"
+    mode: str
+    model: str
+    task_type: str
+    version: int
+    previous_version: int
+    active_version: int
+    candidate_version: int
+    optimized_prompt: str
+    clarification: Clarification
+    full_text: str
+    evaluation: PromptEvaluation
+    previous_evaluation: PromptEvaluation
+    parsed_requirement: ParsedRequirement
+    self_check: SelfCheckResult
+    previous_self_check: SelfCheckResult
+    refinement_instruction: str
+    decision: IterationDecision
+    quality_gate: QualityGateResult
+    candidates: list[IterationCandidate] = Field(default_factory=list)
+    selected_candidate_id: str | None = None
+    guidance: HumanGuidanceResponse | None = None
+
+
 class PromptSection(BaseModel):
     """One source section that contributes to the final chat messages."""
 
@@ -134,3 +284,5 @@ class PromptBuildResult(BaseModel):
     sections: list[PromptSection]
     messages: list[dict[str, str]]
     warnings: list[str]
+    parsed_requirement: ParsedRequirement | None = None
+    self_check: SelfCheckResult | None = None

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Icon from "./Icon.jsx";
 
 const resultTitleByMode = {
   basic: "基础优化结果",
@@ -163,6 +164,141 @@ function buildRecommendationItems(evaluation) {
   return uniqueRecommendations.slice(0, 6);
 }
 
+function IterationProgressPanel({ progress, candidates = [] }) {
+  if (!progress) {
+    return null;
+  }
+
+  const steps = [
+    { key: "context", label: "构建上下文" },
+    { key: "guidance", label: "用户引导" },
+    { key: "candidates", label: "生成候选" },
+    { key: "evaluation", label: "质量评估" },
+    { key: "selection", label: "选择版本" },
+  ];
+  const activeIndex = Math.max(0, steps.findIndex((step) => step.key === progress.activeStep));
+  const visibleCandidates = candidates.length
+    ? candidates
+    : [
+        { candidate_id: "candidate-1", strategy: "constraint_recovery", quality_gate: { status: "waiting" } },
+        { candidate_id: "candidate-2", strategy: "structure_actionability", quality_gate: { status: "waiting" } },
+        { candidate_id: "candidate-3", strategy: "concise_integrated", quality_gate: { status: "waiting" } },
+      ];
+
+  return (
+    <section className="iteration-progress-panel" aria-label="迭代优化进度">
+      <div className="iteration-panel-head">
+        <div>
+          <span>迭代优化</span>
+          <h3>进度</h3>
+        </div>
+        <strong>{progress.status === "guidance_required" ? "等待确认" : progress.status === "completed" ? "已完成" : "进行中"}</strong>
+      </div>
+      <div className="iteration-step-list">
+        {steps.map((step, index) => (
+          <div
+            className={`iteration-step${index < activeIndex ? " is-done" : ""}${index === activeIndex ? " is-active" : ""}`}
+            key={step.key}
+          >
+            <span>{index + 1}</span>
+            <small>{step.label}</small>
+          </div>
+        ))}
+      </div>
+      <div className="iteration-candidate-list">
+        {visibleCandidates.slice(0, 3).map((candidate) => (
+          <article className={`iteration-candidate is-${candidate.quality_gate?.status || "waiting"}`} key={candidate.candidate_id}>
+            <strong>{candidate.strategy || candidate.candidate_id}</strong>
+            <span>
+              {candidate.selected
+                ? "已选择"
+                : candidate.quality_gate?.status === "accepted"
+                  ? "已接受"
+                  : candidate.quality_gate?.status === "accepted_with_warning"
+                    ? "带警告接受"
+                    : candidate.quality_gate?.status === "rejected"
+                      ? "已拒绝"
+                      : "等待生成"}
+            </span>
+          </article>
+        ))}
+      </div>
+      <ul className="iteration-log-list">
+        {(progress.logs || []).map((log) => (
+          <li key={log}>{log}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function IterationGuidanceCard({ guidance, onSubmit, disabled }) {
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [customFeedback, setCustomFeedback] = useState("");
+
+  useEffect(() => {
+    setSelectedIds((guidance?.options || []).filter((option) => option.recommended).map((option) => option.id));
+    setCustomFeedback("");
+  }, [guidance]);
+
+  if (!guidance?.required) {
+    return null;
+  }
+
+  function toggleOption(optionId) {
+    setSelectedIds((currentIds) =>
+      currentIds.includes(optionId) ? currentIds.filter((id) => id !== optionId) : [...currentIds, optionId],
+    );
+  }
+
+  function submit(skipped = false) {
+    onSubmit({
+      selected_options: skipped ? [] : selectedIds,
+      custom_feedback: skipped ? "" : customFeedback.trim(),
+      skipped,
+    });
+  }
+
+  return (
+    <section className="iteration-guidance-card" aria-label="Human-in-the-loop 优化方向确认">
+      <div className="iteration-panel-head">
+        <div>
+          <span>Human-in-the-loop</span>
+          <h3>下一轮优化方向</h3>
+        </div>
+        <strong>{guidance.reason || "需要确认"}</strong>
+      </div>
+      {guidance.context_summary && <p className="iteration-guidance-summary">{guidance.context_summary}</p>}
+      <div className="guidance-option-list">
+        {(guidance.options || []).map((option) => (
+          <label className={`guidance-option${selectedIds.includes(option.id) ? " is-selected" : ""}`} key={option.id}>
+            <input type="checkbox" checked={selectedIds.includes(option.id)} onChange={() => toggleOption(option.id)} />
+            <span>
+              <strong>{option.label}</strong>
+              <small>{option.description}</small>
+            </span>
+            <em>{option.source}</em>
+          </label>
+        ))}
+      </div>
+      <textarea
+        value={customFeedback}
+        onChange={(event) => setCustomFeedback(event.target.value.slice(0, 300))}
+        placeholder="补充你的修改意见（选填）"
+      />
+      <div className="guidance-actions">
+        <button type="button" className="secondary-button" onClick={() => submit(true)} disabled={disabled}>
+          跳过，使用系统建议
+        </button>
+        <button type="button" className="primary-button" onClick={() => submit(false)} disabled={disabled}>
+          <Icon name="sparkles" size={15} />
+          开始迭代优化
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /**
  * Render optimization output and copy actions.
  *
@@ -198,10 +334,15 @@ export default function ResultPanel({
   onReoptimize,
   onFeedback,
   onAnalyze,
+  onIterate,
+  iterationGuidance,
+  iterationProgress,
+  onSubmitIterationGuidance,
   evaluatorMode,
   onEvaluatorModeChange,
   onActiveTabChange,
   isLoading,
+  isIterationLoading,
   isEvaluationLoading,
 }) {
   const [activeTab, setActiveTab] = useState("result");
@@ -285,10 +426,44 @@ export default function ResultPanel({
   }
 
   function handleAnalysisReoptimize() {
-    onReoptimize({
+    onIterate?.({
       focusItems: selectedFocusItems,
       customFocus,
     });
+  }
+
+  function handleQuickOptimize() {
+    onReoptimize({ workflow: "fast" });
+  }
+
+  function handleIterativeOptimize() {
+    onIterate?.({});
+  }
+
+  function renderOptimizationRoutePanel({ useAnalysisContext = false } = {}) {
+    return (
+      <section className="optimization-route-panel" aria-label="优化链路选择">
+        <div className="optimization-route-copy">
+          <span>优化链路</span>
+          <strong>{useAnalysisContext ? "可基于本次分析进入迭代优化" : "选择下一步优化方式"}</strong>
+        </div>
+        <div className="optimization-route-actions">
+          <button type="button" className="secondary-button route-button" onClick={handleQuickOptimize} disabled={isLoading}>
+            <Icon name="play" size={15} />
+            快速优化
+          </button>
+          <button
+            type="button"
+            className="primary-button route-button"
+            onClick={useAnalysisContext ? handleAnalysisReoptimize : handleIterativeOptimize}
+            disabled={isLoading || isIterationLoading}
+          >
+            <Icon name="sparkles" size={15} />
+            {isIterationLoading ? "迭代中..." : "进入迭代优化"}
+          </button>
+        </div>
+      </section>
+    );
   }
 
   return (
@@ -441,6 +616,14 @@ export default function ResultPanel({
                 <p>优化完成后，这里会展示已明确和仍需补充的信息。</p>
               )}
             </section>
+
+            {hasResult && renderOptimizationRoutePanel()}
+            <IterationGuidanceCard
+              guidance={iterationGuidance}
+              onSubmit={onSubmitIterationGuidance}
+              disabled={isIterationLoading}
+            />
+            <IterationProgressPanel progress={iterationProgress} candidates={result?.candidates || iterationProgress?.candidates || []} />
           </div>
         )}
 
@@ -569,12 +752,16 @@ export default function ResultPanel({
                 <button type="button" className="secondary-button" onClick={handleGenerateAnalysis} disabled={isEvaluationLoading || isLoading}>
                   重新评估
                 </button>
-                <button type="button" className="primary-button" onClick={handleAnalysisReoptimize} disabled={isLoading}>
-                  <span aria-hidden="true">✦</span>
-                  根据本次分析改写
-                </button>
               </div>
             </section>
+
+            {renderOptimizationRoutePanel({ useAnalysisContext: true })}
+            <IterationGuidanceCard
+              guidance={iterationGuidance}
+              onSubmit={onSubmitIterationGuidance}
+              disabled={isIterationLoading}
+            />
+            <IterationProgressPanel progress={iterationProgress} candidates={result?.candidates || iterationProgress?.candidates || []} />
 
             {isRecommendationDialogOpen && (
               <div className="analysis-modal-backdrop" role="presentation" onClick={() => setIsRecommendationDialogOpen(false)}>
@@ -661,10 +848,6 @@ export default function ResultPanel({
 
       {hasResult && (
         <div className="result-footer">
-          <button type="button" className="secondary-button" onClick={onReoptimize} disabled={isLoading}>
-            <span aria-hidden="true">✦</span>
-            再次优化
-          </button>
           <div className="feedback-actions" aria-label="反馈状态">
             <span className="feedback-label">
               用户反馈：{feedback === "up" ? "有用" : feedback === "down" ? "不满意" : "未反馈"}
