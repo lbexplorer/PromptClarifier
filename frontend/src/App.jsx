@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchHistoryRecords, persistHistoryRecords } from "./api/history.js";
-import { debugPromptMessages, evaluatePrompt, iteratePrompt, optimizePrompt, optimizePromptStream } from "./api/optimize.js";
+import { debugPromptMessages, evaluatePrompt, iteratePrompt, optimizePrompt } from "./api/optimize.js";
 import DebugPanel from "./components/DebugPanel.jsx";
 import FeatureNav from "./components/FeatureNav.jsx";
 import HistoryPanel from "./components/HistoryPanel.jsx";
@@ -129,34 +129,7 @@ export default function App() {
     setIsLoading(true);
     try {
       const payload = { raw_prompt: promptForRequest, mode };
-      let streamedPrompt = "";
-      let streamMeta = {
-        mode,
-        model: "生成中",
-        task_type: "simple_task",
-      };
-      let streamStarted = false;
-
-      const data = await optimizePromptStream(payload, {
-        onMeta: (meta) => {
-          streamStarted = true;
-          streamMeta = meta;
-          setResult(buildStreamingOptimizeResult(streamMeta, streamedPrompt));
-          setResultActiveTab("result");
-        },
-        onToken: (token) => {
-          streamStarted = true;
-          streamedPrompt += token;
-          setResult(buildStreamingOptimizeResult(streamMeta, streamedPrompt));
-          setResultActiveTab("result");
-        },
-      }).catch((streamError) => {
-        console.warn("流式优化失败，已回退到完整响应接口。", streamError);
-        if (streamStarted) {
-          setResult(null);
-        }
-        return optimizePrompt(payload);
-      });
+      const data = await optimizePrompt(payload);
       const newRecord = createHistoryRecord({
         rawPrompt: promptForRequest,
         requestedMode: mode,
@@ -363,6 +336,7 @@ export default function App() {
     setError("");
     setCopiedLabel("");
     setIsIterationLoading(true);
+    setIterationGuidance(null);
     setIterationStep("generating", "candidates", ["已提交用户引导", "正在生成多候选版本"]);
 
     try {
@@ -380,6 +354,12 @@ export default function App() {
     } finally {
       setIsIterationLoading(false);
     }
+  }
+
+  function handleCancelIterationGuidance() {
+    setIterationGuidance(null);
+    setPendingIterationRequest(null);
+    setIterationProgress(null);
   }
 
   async function handleDebugMessages() {
@@ -601,6 +581,7 @@ export default function App() {
           iterationGuidance={iterationGuidance}
           iterationProgress={iterationProgress}
           onSubmitIterationGuidance={handleSubmitIterationGuidance}
+          onCancelIterationGuidance={handleCancelIterationGuidance}
           onFeedback={handleFeedback}
           onAnalyze={handleAnalyzePrompt}
           evaluatorMode={evaluatorMode}
@@ -630,19 +611,4 @@ export default function App() {
       {renderActiveView()}
     </main>
   );
-}
-
-function buildStreamingOptimizeResult(meta, optimizedPrompt) {
-  return {
-    mode: meta.mode || "basic",
-    model: meta.model || "生成中",
-    task_type: meta.task_type || "simple_task",
-    optimized_prompt: optimizedPrompt,
-    clarification: {
-      confirmed: [],
-      missing: [],
-    },
-    full_text: optimizedPrompt ? `【优化后提示词】\n${optimizedPrompt}` : "",
-    evaluation: null,
-  };
 }

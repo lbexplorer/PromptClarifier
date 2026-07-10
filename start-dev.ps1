@@ -51,7 +51,7 @@ function Test-BackendDependencies {
         return $false
     }
 
-    & $VenvPython -c "import fastapi, langgraph, uvicorn, pydantic, dotenv" *> $null
+    & $VenvPython -c "import fastapi, langgraph, langsmith, uvicorn, pydantic, dotenv" *> $null
     return $LASTEXITCODE -eq 0
 }
 

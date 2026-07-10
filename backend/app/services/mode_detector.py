@@ -78,7 +78,7 @@ class ManualModeDetector:
         mode = self.MODE_ALIASES.get(raw_mode, raw_mode)
 
         if mode != "auto":
-            return ResolvedMode(mode=mode, task_type="simple_task")
+            return ResolvedMode(mode=mode, task_type=classify_task(raw_prompt, mode))
 
         task_type = classify_task(raw_prompt, "auto")
         if any(signal in raw_prompt for signal in self.PLANNING_SIGNALS):

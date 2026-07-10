@@ -8,6 +8,7 @@
 - 每个阶段只完成一个明确目标，保持 `/api/optimize` 响应结构兼容。
 - 优先复用现有 `llm_client`、`mode_detector`、`prompt_optimizer`、`prompt_evaluation` 和前端组件。
 - 默认优化链路保持轻量，不把多次 LLM 调用、Judge 或自动迭代作为默认行为。
+- LLM 输出控制作为通用能力放在 `llm_client` 层：外层接口保持 JSON，`optimized_prompt` 内部可按 mode 使用 Markdown / 结构化文本，所有链路共用解析、归一化和格式错误处理。
 - 每阶段完成后运行后端测试、前端测试或构建，并更新开发记录。
 
 ---
@@ -229,6 +230,8 @@ Need Refine?
   - 语义风险不升高。
   - 拒绝原因必须可解释。
 - 从通过门控的候选中选择最佳版本；如果全部候选被拒绝，则保留上一版本并返回拒绝原因。
+- 已完成：候选生成出现非标准 JSON、字段别名或缺失字段时，使用通用输出控制层解析/归一化；单个候选格式失败不会拖垮整轮迭代。
+- 已完成：`IterationCandidate` 返回 `status` 和 `error`，前端可展示 `generation_failed`，所有候选格式失败时保留上一版本并返回可解释原因。
 - 保存 V1 / V2 版本记录，确保历史记录能区分不同版本。
 - 设置停止条件：
   - 分数达到阈值。
@@ -297,9 +300,10 @@ Need Refine?
   - warnings
   - model used
 - trace 需要区分 Fast Path、Iterative Path、Human-in-the-loop 和反馈回路。
-- 新增 Graph debug 接口或扩展现有 DebugPanel 数据源。
+- 快速优化默认使用 `/api/optimize` 完整响应，不使用 token 级流式输出，避免截断和分段日志带来的不稳定体验。
+- LangSmith 已接入摘要化 trace：顶层优化、关键 LangGraph 节点和迭代优化只记录输入/输出摘要、节点耗时、自检数量、候选状态和质量门控结论。
+- 新增 Graph debug 接口或扩展现有 DebugPanel 数据源时，应复用摘要策略，避免默认展示完整原始提示词、候选全文或密钥类配置。
 - 前端 DebugPanel 展示 Graph 执行路径和节点结果。
-- 后续可选接入 LangSmith。
 
 **验收标准**
 

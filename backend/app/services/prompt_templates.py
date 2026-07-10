@@ -19,6 +19,12 @@ MODE_TEMPLATE_BY_MODE = {
     "document": "modes/professional/system.md",
     "planning": "modes/planning/system.md",
 }
+TASK_ADAPTER_TEMPLATE_BY_NAME = {
+    "engineering_analysis": "tasks/engineering_analysis.md",
+    "engineering_implementation": "tasks/engineering_implementation.md",
+    "document_task": "tasks/document_task.md",
+    "general_structured": "tasks/general_structured.md",
+}
 
 
 @dataclass(frozen=True)
@@ -115,6 +121,32 @@ def load_mode_prompt(mode: str) -> PromptTemplate:
             FALLBACK_MODE_TEMPLATE,
         )
         return _read_template(FALLBACK_MODE_TEMPLATE)
+
+
+def load_task_adapter_prompt(task_adapter: str) -> PromptTemplate | None:
+    """Load an optional task-adapter prompt fragment.
+
+    Args:
+        task_adapter: Adapter selected by ``PromptStrategyRouter``.
+
+    Returns:
+        PromptTemplate | None: Adapter template, or ``None`` when no adapter is
+        selected or the adapter is unknown.
+    """
+    normalized_adapter = (task_adapter or "").strip().lower()
+    if not normalized_adapter:
+        return None
+
+    template_name = TASK_ADAPTER_TEMPLATE_BY_NAME.get(normalized_adapter)
+    if template_name is None:
+        logger.warning("Warning: Task adapter %s is not mapped; skipping adapter prompt", normalized_adapter)
+        return None
+
+    try:
+        return _read_template(template_name)
+    except FileNotFoundError:
+        logger.warning("Warning: Task adapter template %s not found; skipping adapter prompt", template_name)
+        return None
 
 
 def load_prompt_template(mode: str) -> PromptTemplate:

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Icon from "./Icon.jsx";
+import { buildGuidanceDisplayModel, buildIterationFailureSummary, buildIterationTodoItems } from "../utils/iterationUi.js";
 
 const resultTitleByMode = {
   basic: "基础优化结果",
@@ -165,25 +166,28 @@ function buildRecommendationItems(evaluation) {
 }
 
 function IterationProgressPanel({ progress, candidates = [] }) {
-  if (!progress) {
+  if (!progress || progress.status === "guidance_required") {
     return null;
   }
 
-  const steps = [
-    { key: "context", label: "构建上下文" },
-    { key: "guidance", label: "用户引导" },
-    { key: "candidates", label: "生成候选" },
-    { key: "evaluation", label: "质量评估" },
-    { key: "selection", label: "选择版本" },
-  ];
-  const activeIndex = Math.max(0, steps.findIndex((step) => step.key === progress.activeStep));
-  const visibleCandidates = candidates.length
-    ? candidates
-    : [
-        { candidate_id: "candidate-1", strategy: "constraint_recovery", quality_gate: { status: "waiting" } },
-        { candidate_id: "candidate-2", strategy: "structure_actionability", quality_gate: { status: "waiting" } },
-        { candidate_id: "candidate-3", strategy: "concise_integrated", quality_gate: { status: "waiting" } },
-      ];
+  const todoItems = buildIterationTodoItems({ progress, candidates });
+  const failureSummary = buildIterationFailureSummary({ progress, candidates });
+
+  function renderStatusIcon(status) {
+    if (status === "done" || status === "selected") {
+      return "✓";
+    }
+    if (status === "running") {
+      return "↻";
+    }
+    if (status === "failed") {
+      return "!";
+    }
+    if (status === "skipped") {
+      return "-";
+    }
+    return "○";
+  }
 
   return (
     <section className="iteration-progress-panel" aria-label="迭代优化进度">
@@ -192,37 +196,55 @@ function IterationProgressPanel({ progress, candidates = [] }) {
           <span>迭代优化</span>
           <h3>进度</h3>
         </div>
-        <strong>{progress.status === "guidance_required" ? "等待确认" : progress.status === "completed" ? "已完成" : "进行中"}</strong>
+        <strong>{progress.status === "completed" ? "已完成" : progress.status === "rejected" ? "未通过" : "进行中"}</strong>
       </div>
-      <div className="iteration-step-list">
-        {steps.map((step, index) => (
-          <div
-            className={`iteration-step${index < activeIndex ? " is-done" : ""}${index === activeIndex ? " is-active" : ""}`}
-            key={step.key}
-          >
-            <span>{index + 1}</span>
-            <small>{step.label}</small>
+      {failureSummary && (
+        <div className="iteration-failure-summary" role="status">
+          <div>
+            <span>{failureSummary.title}</span>
+            <p>{failureSummary.description}</p>
           </div>
-        ))}
-      </div>
-      <div className="iteration-candidate-list">
-        {visibleCandidates.slice(0, 3).map((candidate) => (
-          <article className={`iteration-candidate is-${candidate.quality_gate?.status || "waiting"}`} key={candidate.candidate_id}>
-            <strong>{candidate.strategy || candidate.candidate_id}</strong>
-            <span>
-              {candidate.selected
-                ? "已选择"
-                : candidate.quality_gate?.status === "accepted"
-                  ? "已接受"
-                  : candidate.quality_gate?.status === "accepted_with_warning"
-                    ? "带警告接受"
-                    : candidate.quality_gate?.status === "rejected"
-                      ? "已拒绝"
-                      : "等待生成"}
+          <dl>
+            <div>
+              <dt>生成异常</dt>
+              <dd>{failureSummary.stats.generationErrors}</dd>
+            </div>
+            <div>
+              <dt>质量未通过</dt>
+              <dd>{failureSummary.stats.qualityRejected}</dd>
+            </div>
+          </dl>
+          <ul>
+            {failureSummary.suggestions.map((suggestion) => (
+              <li key={suggestion}>{suggestion}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <ol className="iteration-todo-list">
+        {todoItems.map((item) => (
+          <li className={`iteration-todo-item is-${item.status}`} key={item.key}>
+            <span className="iteration-todo-icon" aria-hidden="true">
+              {renderStatusIcon(item.status)}
             </span>
-          </article>
+            <div className="iteration-todo-body">
+              <strong>{item.title}</strong>
+              <small>{item.description}</small>
+              {item.children?.length > 0 && (
+                <ul className="iteration-todo-child-list">
+                  {item.children.map((child) => (
+                    <li className={`iteration-todo-child is-${child.status} ${child.failureType ? `is-${child.failureType}` : ""}`} key={child.label}>
+                      <span aria-hidden="true">{renderStatusIcon(child.status)}</span>
+                      <strong>{child.label}</strong>
+                      <small>{child.description}</small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </li>
         ))}
-      </div>
+      </ol>
       <ul className="iteration-log-list">
         {(progress.logs || []).map((log) => (
           <li key={log}>{log}</li>
@@ -232,12 +254,13 @@ function IterationProgressPanel({ progress, candidates = [] }) {
   );
 }
 
-function IterationGuidanceCard({ guidance, onSubmit, disabled }) {
+function IterationGuidanceDrawer({ guidance, onSubmit, onCancel, disabled }) {
   const [selectedIds, setSelectedIds] = useState([]);
   const [customFeedback, setCustomFeedback] = useState("");
+  const guidanceView = buildGuidanceDisplayModel(guidance);
 
   useEffect(() => {
-    setSelectedIds((guidance?.options || []).filter((option) => option.recommended).map((option) => option.id));
+    setSelectedIds(buildGuidanceDisplayModel(guidance).options.filter((option) => option.selectedByDefault).map((option) => option.id));
     setCustomFeedback("");
   }, [guidance]);
 
@@ -260,42 +283,92 @@ function IterationGuidanceCard({ guidance, onSubmit, disabled }) {
   }
 
   return (
-    <section className="iteration-guidance-card" aria-label="Human-in-the-loop 优化方向确认">
-      <div className="iteration-panel-head">
-        <div>
-          <span>Human-in-the-loop</span>
-          <h3>下一轮优化方向</h3>
+    <div className="iteration-guidance-overlay" role="presentation" onClick={onCancel}>
+      <aside
+        className="iteration-guidance-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="迭代优化建议"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="guidance-drawer-head">
+          <div>
+            <span>Human-in-the-loop</span>
+            <h3>迭代优化建议</h3>
+          </div>
+          <button type="button" className="drawer-close-button" onClick={onCancel} aria-label="关闭迭代优化建议">
+            ×
+          </button>
         </div>
-        <strong>{guidance.reason || "需要确认"}</strong>
-      </div>
-      {guidance.context_summary && <p className="iteration-guidance-summary">{guidance.context_summary}</p>}
-      <div className="guidance-option-list">
-        {(guidance.options || []).map((option) => (
-          <label className={`guidance-option${selectedIds.includes(option.id) ? " is-selected" : ""}`} key={option.id}>
-            <input type="checkbox" checked={selectedIds.includes(option.id)} onChange={() => toggleOption(option.id)} />
-            <span>
-              <strong>{option.label}</strong>
-              <small>{option.description}</small>
-            </span>
-            <em>{option.source}</em>
-          </label>
-        ))}
-      </div>
-      <textarea
-        value={customFeedback}
-        onChange={(event) => setCustomFeedback(event.target.value.slice(0, 300))}
-        placeholder="补充你的修改意见（选填）"
-      />
-      <div className="guidance-actions">
-        <button type="button" className="secondary-button" onClick={() => submit(true)} disabled={disabled}>
-          跳过，使用系统建议
-        </button>
-        <button type="button" className="primary-button" onClick={() => submit(false)} disabled={disabled}>
-          <Icon name="sparkles" size={15} />
-          开始迭代优化
-        </button>
-      </div>
-    </section>
+        {guidanceView.summaryChips.length > 0 && (
+          <div className="guidance-drawer-summary">
+            <div>
+              <strong>系统检测到当前提示词仍有主要问题</strong>
+              {guidanceView.contextSummary && <p>{guidanceView.contextSummary}</p>}
+            </div>
+            <div className="guidance-summary-chips" aria-label="迭代诊断摘要">
+              {guidanceView.summaryChips.map((chip) => (
+                <span key={`${chip.label}-${chip.value}`} className="guidance-summary-chip">
+                  <small>{chip.label}</small>
+                  <b>{chip.value}</b>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="guidance-drawer-section">
+          <div className="guidance-section-title">
+            <span>选择下一轮优化方向</span>
+            <small>可多选，系统会把选择项带入下一轮改写</small>
+          </div>
+          <div className="guidance-option-list">
+            {guidanceView.options.map((option) => (
+              <button
+                type="button"
+                className={`guidance-option${selectedIds.includes(option.id) ? " is-selected" : ""}`}
+                key={option.id}
+                onClick={() => toggleOption(option.id)}
+              >
+                <span className="guidance-option-check" aria-hidden="true">
+                  {selectedIds.includes(option.id) ? "✓" : ""}
+                </span>
+                <span className="guidance-option-main">
+                  <strong>
+                    {option.recommended ? <em>推荐</em> : <em className="is-optional">可选</em>}
+                    {option.label}
+                  </strong>
+                  <small>{option.description}</small>
+                </span>
+                <span className="guidance-option-meta">
+                  <mark>{option.source}</mark>
+                  <i>{option.priorityLabel}</i>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="guidance-feedback-field">
+          <span>补充说明（可选）</span>
+          <textarea
+            value={customFeedback}
+            onChange={(event) => setCustomFeedback(event.target.value.slice(0, 300))}
+            placeholder="例如：更强调输出格式、减少扩写、优先保留原始路径..."
+          />
+        </label>
+        <div className="guidance-actions">
+          <button type="button" className="ghost-button" onClick={onCancel} disabled={disabled}>
+            取消
+          </button>
+          <button type="button" className="secondary-button" onClick={() => submit(true)} disabled={disabled}>
+            使用系统建议
+          </button>
+          <button type="button" className="primary-button" onClick={() => submit(false)} disabled={disabled}>
+            <Icon name="sparkles" size={15} />
+            开始迭代优化
+          </button>
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -338,6 +411,7 @@ export default function ResultPanel({
   iterationGuidance,
   iterationProgress,
   onSubmitIterationGuidance,
+  onCancelIterationGuidance,
   evaluatorMode,
   onEvaluatorModeChange,
   onActiveTabChange,
@@ -618,11 +692,6 @@ export default function ResultPanel({
             </section>
 
             {hasResult && renderOptimizationRoutePanel()}
-            <IterationGuidanceCard
-              guidance={iterationGuidance}
-              onSubmit={onSubmitIterationGuidance}
-              disabled={isIterationLoading}
-            />
             <IterationProgressPanel progress={iterationProgress} candidates={result?.candidates || iterationProgress?.candidates || []} />
           </div>
         )}
@@ -756,11 +825,6 @@ export default function ResultPanel({
             </section>
 
             {renderOptimizationRoutePanel({ useAnalysisContext: true })}
-            <IterationGuidanceCard
-              guidance={iterationGuidance}
-              onSubmit={onSubmitIterationGuidance}
-              disabled={isIterationLoading}
-            />
             <IterationProgressPanel progress={iterationProgress} candidates={result?.candidates || iterationProgress?.candidates || []} />
 
             {isRecommendationDialogOpen && (
@@ -845,6 +909,13 @@ export default function ResultPanel({
           </div>
         )}
       </div>
+
+      <IterationGuidanceDrawer
+        guidance={iterationGuidance}
+        onSubmit={onSubmitIterationGuidance}
+        onCancel={onCancelIterationGuidance}
+        disabled={isIterationLoading}
+      />
 
       {hasResult && (
         <div className="result-footer">

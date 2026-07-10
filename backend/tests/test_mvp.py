@@ -8,13 +8,15 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from app.api.optimize import debug_messages, evaluate, iterate, optimize, stream_optimize_events
+from app.api.optimize import debug_messages, evaluate, iterate, optimize
 from app.graphs.optimization_graph import parse_requirement_node, run_optimization_graph, self_check_node
 from app.schemas.optimize_schema import (
     Clarification,
     EvaluationRequest,
     IterationRequest,
     IterationCandidate,
+    IterationDecision,
+    IterationResponse,
     OptimizeRequest,
     OptimizeResponse,
     ParsedRequirement,
@@ -27,13 +29,17 @@ from app.schemas.optimize_schema import (
 )
 from app.services.llm_client import (
     LLMClientError,
+    LLMOutputFormatError,
     build_messages,
     build_prompt_result,
     generate_llm_result,
     generate_mock_result,
+    normalize_optimization_payload,
+    parse_json_object_content,
 )
 from app.services.history_store import load_history_records, save_history_records
 from app.services.mode_detector import ManualModeDetector
+from app.services.prompt_strategy import route_prompt_strategy
 from app.services.prompt_templates import load_prompt_template, load_user_runtime_prompt
 from app.services.prompt_evaluation import (
     EmbeddingSemanticEvaluator,
@@ -55,6 +61,14 @@ from app.services.prompt_iteration import build_refinement_instruction, iterate_
 from app.services.quality_gate import compare_iteration_quality
 from app.services.human_guidance import build_human_guidance
 from app.services.task_classifier import classify_task
+from app.observability.langsmith import (
+    build_langsmith_run_config,
+    summarize_iteration_input,
+    summarize_iteration_response,
+    summarize_optimize_input,
+    summarize_optimize_output,
+    is_langsmith_enabled,
+)
 
 
 class PromptClarifierMvpTest(unittest.TestCase):
@@ -101,20 +115,6 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertIn("【优化后提示词】", response.full_text)
         self.assertIn("【需求澄清】", response.full_text)
         self.assertIsNone(response.evaluation)
-
-    def test_stream_optimize_events_emit_tokens_and_final_response(self):
-        request = OptimizeRequest(raw_prompt="帮我优化这个报告内容，让它更通顺")
-
-        events = list(stream_optimize_events(request))
-        event_types = [event["type"] for event in events]
-        token_text = "".join(event["text"] for event in events if event["type"] == "token")
-        done_event = events[-1]
-
-        self.assertEqual(event_types[0], "meta")
-        self.assertIn("token", event_types)
-        self.assertEqual(done_event["type"], "done")
-        self.assertEqual(token_text, done_event["response"]["optimized_prompt"])
-        self.assertIn("【优化后提示词】", done_event["response"]["full_text"])
 
     def test_optimization_graph_returns_existing_optimize_response_shape(self):
         request = OptimizeRequest(raw_prompt="请拆成阶段、步骤、交付物和验收标准", mode="auto")
@@ -418,6 +418,119 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertIsInstance(response, OptimizeResponse)
         self.assertFalse(hasattr(response, "self_check"))
 
+    def test_langsmith_run_config_uses_metadata_without_exposing_api_key(self):
+        with patch.dict(
+            os.environ,
+            {
+                "LANGSMITH_TRACING": "true",
+                "LANGSMITH_API_KEY": "secret-langsmith-key",
+                "LANGSMITH_PROJECT": "prompt-clarifier-test",
+            },
+            clear=False,
+        ):
+            request = OptimizeRequest(raw_prompt="帮我优化一个需求", mode="professional")
+            config = build_langsmith_run_config(request, operation="optimize")
+            enabled = is_langsmith_enabled()
+
+        self.assertTrue(enabled)
+        self.assertEqual(config["run_name"], "PromptClarifier optimize")
+        self.assertIn("prompt-clarifier", config["tags"])
+        self.assertEqual(config["metadata"]["requested_mode"], "professional")
+        self.assertEqual(config["metadata"]["raw_prompt_chars"], len("帮我优化一个需求"))
+        self.assertNotIn("secret-langsmith-key", json.dumps(config, ensure_ascii=False))
+
+    def test_langsmith_input_summary_excludes_raw_prompt_and_api_key(self):
+        with patch.dict(
+            os.environ,
+            {
+                "LANGSMITH_TRACING": "true",
+                "LANGSMITH_API_KEY": "secret-langsmith-key",
+                "LANGSMITH_PROJECT": "prompt-clarifier-test",
+            },
+            clear=False,
+        ):
+            summary = summarize_optimize_input(
+                {"request": OptimizeRequest(raw_prompt="这是一段需要优化的完整原始需求", mode="basic")}
+            )
+
+        serialized = json.dumps(summary, ensure_ascii=False)
+        self.assertEqual(summary["operation"], "optimize")
+        self.assertEqual(summary["requested_mode"], "basic")
+        self.assertEqual(summary["raw_prompt_chars"], len("这是一段需要优化的完整原始需求"))
+        self.assertNotIn("secret-langsmith-key", serialized)
+        self.assertNotIn("这是一段需要优化的完整原始需求", serialized)
+
+    def test_iteration_langsmith_summary_reports_candidates_without_prompt_body(self):
+        request = IterationRequest(
+            raw_prompt="原始需求",
+            previous_optimized_prompt="上一版提示词",
+            mode="basic",
+            task_type="simple_task",
+            version=2,
+            candidate_count=3,
+        )
+        response = IterationResponse(
+            status="completed",
+            mode="basic",
+            model="Mock",
+            task_type="simple_task",
+            version=3,
+            previous_version=2,
+            active_version=3,
+            candidate_version=3,
+            optimized_prompt="最终优化提示词" * 20,
+            clarification=Clarification(confirmed=["目标"], missing=[]),
+            full_text="完整结果",
+            evaluation=self._evaluation(final_score=82),
+            previous_evaluation=self._evaluation(final_score=70),
+            parsed_requirement=ParsedRequirement(intent="优化", task_type="simple_task"),
+            self_check=SelfCheckResult(checked_items=[], missing_items=[]),
+            previous_self_check=SelfCheckResult(checked_items=[], missing_items=[]),
+            refinement_instruction="",
+            decision=IterationDecision(should_refine=True, reasons=["评分提升"]),
+            quality_gate=QualityGateResult(
+                status="accepted",
+                previous_score=70,
+                candidate_score=82,
+                score_delta=12,
+                previous_missing_count=1,
+                candidate_missing_count=0,
+                risk_change="low->low",
+            ),
+            candidates=[
+                IterationCandidate(
+                    candidate_id="candidate-1",
+                    strategy="constraint_recovery",
+                    optimized_prompt="候选提示词",
+                    clarification=Clarification(confirmed=[], missing=[]),
+                    evaluation=self._evaluation(final_score=82),
+                    self_check=SelfCheckResult(checked_items=[], missing_items=[]),
+                    quality_gate=QualityGateResult(
+                        status="accepted",
+                        previous_score=70,
+                        candidate_score=82,
+                        score_delta=12,
+                        previous_missing_count=1,
+                        candidate_missing_count=0,
+                        risk_change="low->low",
+                    ),
+                    selected=True,
+                    status="selected",
+                )
+            ],
+            selected_candidate_id="candidate-1",
+        )
+
+        input_summary = summarize_iteration_input({"request": request})
+        output_summary = summarize_iteration_response(response)
+
+        self.assertEqual(input_summary["candidate_count"], 3)
+        self.assertEqual(output_summary["quality_gate_status"], "accepted")
+        self.assertEqual(output_summary["selected_candidate_id"], "candidate-1")
+        self.assertEqual(output_summary["candidate_status_counts"]["selected"], 1)
+        self.assertEqual(output_summary["optimized_prompt_chars"], len(response.optimized_prompt))
+        self.assertNotIn(response.optimized_prompt, json.dumps(output_summary, ensure_ascii=False))
+
     def test_self_check_node_adds_trace_and_warnings(self):
         state = {
             "optimized_prompt": "请修复认证逻辑。",
@@ -522,6 +635,69 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertEqual(optimized_prompt, payload["optimized_prompt"])
         self.assertEqual(clarification.confirmed, ["任务目标"])
         self.assertEqual(clarification.missing, ["输出长度"])
+
+    def test_parse_json_object_content_accepts_fenced_and_wrapped_json(self):
+        payload = parse_json_object_content(
+            "以下是结构化结果：\n```json\n"
+            '{"optimized_prompt":"请整理需求。","clarification":{"confirmed":[],"missing":[]}}'
+            "\n```\n以上。"
+        )
+
+        self.assertEqual(payload["optimized_prompt"], "请整理需求。")
+
+    def test_normalize_optimization_payload_accepts_common_field_aliases(self):
+        optimized_prompt, clarification = normalize_optimization_payload(
+            {
+                "prompt": "请用 Markdown 列表整理需求。",
+                "clarification": {
+                    "confirmed": ["目标"],
+                },
+            }
+        )
+
+        self.assertEqual(optimized_prompt, "请用 Markdown 列表整理需求。")
+        self.assertEqual(clarification.confirmed, ["目标"])
+        self.assertEqual(clarification.missing, [])
+
+    def test_normalize_optimization_payload_requires_optimized_prompt(self):
+        with self.assertRaises(LLMOutputFormatError):
+            normalize_optimization_payload({"clarification": {"confirmed": [], "missing": []}})
+
+    def test_langsmith_output_summary_excludes_full_prompt_and_keeps_debug_counts(self):
+        response = OptimizeResponse(
+            mode="professional",
+            model="test-model",
+            task_type="engineering_task",
+            optimized_prompt="请根据原始需求输出实现方案。" * 10,
+            clarification=Clarification(confirmed=["目标"], missing=["边界"]),
+            full_text="完整结果",
+        )
+        state = {
+            "response": response,
+            "trace": [
+                {"node": "detect_mode_node", "latency_ms": 1.2},
+                {"node": "generate_prompt_node", "latency_ms": 321.0},
+            ],
+            "self_check": SelfCheckResult(
+                checked_items=[
+                    SelfCheckItem(source="key_fact", value="路径", passed=True, reason="covered"),
+                    SelfCheckItem(source="action", value="修改", passed=False, reason="missing"),
+                ],
+                missing_items=[
+                    SelfCheckItem(source="action", value="修改", passed=False, reason="missing"),
+                ],
+                warnings=["存在遗漏"],
+            ),
+        }
+
+        summary = summarize_optimize_output(state)
+
+        self.assertEqual(summary["mode"], "professional")
+        self.assertEqual(summary["task_type"], "engineering_task")
+        self.assertEqual(summary["optimized_prompt_chars"], len(response.optimized_prompt))
+        self.assertEqual(summary["self_check_missing_count"], 1)
+        self.assertEqual(summary["trace_nodes"]["generate_prompt_node"], 321.0)
+        self.assertNotIn(response.optimized_prompt, json.dumps(summary, ensure_ascii=False))
 
     def test_configured_llm_error_is_not_silently_mocked(self):
         with patch.dict(
@@ -1005,6 +1181,79 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertTrue(all(candidate.quality_gate.status == "rejected" for candidate in response.candidates))
         self.assertEqual(response.quality_gate.status, "rejected")
 
+    def test_iterate_marks_one_candidate_generation_failure_and_continues(self):
+        with patch("app.services.prompt_iteration.generate_llm_result") as mocked_generate:
+            mocked_generate.side_effect = [
+                LLMOutputFormatError("LLM message content is not valid JSON."),
+                ("候选 B：结构增强。", Clarification(confirmed=["B"], missing=[])),
+            ]
+            with patch("app.services.prompt_iteration.evaluate_prompt") as mocked_evaluate:
+                mocked_evaluate.side_effect = [
+                    self._evaluation(final_score=70, risk_level="low"),
+                    self._evaluation(final_score=78, risk_level="low"),
+                ]
+                response = iterate_prompt(
+                    IterationRequest(
+                        raw_prompt="请优化需求，保留所有约束。",
+                        previous_optimized_prompt="上一版提示词。",
+                        mode="basic",
+                        task_type="simple_task",
+                        version=1,
+                        candidate_count=2,
+                        guidance_answer=HumanGuidanceAnswer(selected_options=["system_default"]),
+                    )
+                )
+
+        self.assertEqual(len(response.candidates), 2)
+        self.assertEqual(response.candidates[0].status, "generation_failed")
+        self.assertIn("not valid JSON", response.candidates[0].error)
+        self.assertEqual(response.selected_candidate_id, "candidate-2")
+        self.assertEqual(response.optimized_prompt, "候选 B：结构增强。")
+
+    def test_iterate_keeps_previous_when_all_candidates_fail_output_format(self):
+        with patch("app.services.prompt_iteration.generate_llm_result") as mocked_generate:
+            mocked_generate.side_effect = [
+                LLMOutputFormatError("candidate A invalid JSON"),
+                LLMOutputFormatError("candidate B missing optimized_prompt"),
+            ]
+            with patch("app.services.prompt_iteration.evaluate_prompt") as mocked_evaluate:
+                mocked_evaluate.return_value = self._evaluation(final_score=70, risk_level="low")
+                response = iterate_prompt(
+                    IterationRequest(
+                        raw_prompt="请优化需求，保留所有约束。",
+                        previous_optimized_prompt="上一版提示词。",
+                        mode="basic",
+                        task_type="simple_task",
+                        version=1,
+                        candidate_count=2,
+                        guidance_answer=HumanGuidanceAnswer(selected_options=["system_default"]),
+                    )
+                )
+
+        self.assertEqual(response.version, 1)
+        self.assertEqual(response.optimized_prompt, "上一版提示词。")
+        self.assertIsNone(response.selected_candidate_id)
+        self.assertEqual(response.quality_gate.status, "rejected")
+        self.assertTrue(all(candidate.status == "generation_failed" for candidate in response.candidates))
+        self.assertTrue(response.quality_gate.blocking_issues)
+
+    def test_iterate_does_not_swallow_configured_llm_request_errors(self):
+        with patch("app.services.prompt_iteration.generate_llm_result") as mocked_generate:
+            mocked_generate.side_effect = LLMClientError("request failed")
+
+            with self.assertRaises(LLMClientError):
+                iterate_prompt(
+                    IterationRequest(
+                        raw_prompt="请优化需求，保留所有约束。",
+                        previous_optimized_prompt="上一版提示词。",
+                        mode="basic",
+                        task_type="simple_task",
+                        version=1,
+                        candidate_count=1,
+                        guidance_answer=HumanGuidanceAnswer(selected_options=["system_default"]),
+                    )
+                )
+
     def test_iterate_allows_third_round_and_selects_best_candidate(self):
         with patch("app.services.prompt_iteration.generate_llm_result") as mocked_generate:
             mocked_generate.side_effect = [
@@ -1056,6 +1305,27 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertEqual(response.optimized_prompt, "V4 当前最好版本。")
         self.assertFalse(response.decision.should_refine)
         self.assertIn("最大迭代轮次", response.decision.stopping_reason)
+
+    def test_iterate_does_not_request_guidance_after_max_rounds(self):
+        with patch("app.services.prompt_iteration.generate_llm_result") as mocked_generate:
+            response = iterate_prompt(
+                IterationRequest(
+                    raw_prompt="请继续优化，必须保留所有约束和原始细节。",
+                    previous_optimized_prompt="V4 当前最好版本。",
+                    mode="basic",
+                    task_type="simple_task",
+                    version=4,
+                    candidate_count=3,
+                )
+            )
+
+        mocked_generate.assert_not_called()
+        self.assertEqual(response.status, "completed")
+        self.assertEqual(response.version, 4)
+        self.assertEqual(response.optimized_prompt, "V4 当前最好版本。")
+        self.assertFalse(response.decision.should_refine)
+        self.assertIn("最大迭代轮次", response.decision.stopping_reason)
+        self.assertFalse(response.guidance.required if response.guidance else False)
 
     def test_iteration_reuses_existing_evaluation_for_previous_prompt(self):
         existing_evaluation = evaluate_prompt(
@@ -1232,17 +1502,17 @@ class PromptClarifierMvpTest(unittest.TestCase):
 
         self.assertIn("LLM_MAX_TOKENS", str(error_context.exception))
 
-    def test_manual_mode_detector_maps_legacy_codex_to_professional_without_enhancer_task(self):
+    def test_manual_mode_detector_maps_legacy_codex_to_professional_with_task_signal(self):
         resolved = ManualModeDetector().detect("帮我修复接口报错", "codex")
 
         self.assertEqual(resolved.mode, "professional")
-        self.assertEqual(resolved.task_type, "simple_task")
+        self.assertEqual(resolved.task_type, "engineering_task")
 
-    def test_manual_mode_detector_maps_legacy_document_to_professional_without_enhancer_task(self):
+    def test_manual_mode_detector_maps_legacy_document_to_professional_with_task_signal(self):
         resolved = ManualModeDetector().detect("根据模板处理 Word 文档", "document")
 
         self.assertEqual(resolved.mode, "professional")
-        self.assertEqual(resolved.task_type, "simple_task")
+        self.assertEqual(resolved.task_type, "document_task")
 
     def test_manual_mode_detector_auto_maps_document_task_to_professional_mode(self):
         resolved = ManualModeDetector().detect("根据模板处理 Word 文档", "auto")
@@ -1269,16 +1539,97 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertEqual(detector.detect("专业需求", "professional").mode, "professional")
         self.assertEqual(detector.detect("复杂任务", "planning").mode, "planning")
 
-    def test_manual_mode_detector_selected_modes_do_not_classify_raw_prompt(self):
+    def test_manual_mode_detector_selected_modes_preserve_task_signals(self):
         detector = ManualModeDetector()
 
         professional = detector.detect("给代码函数和模块补充必要注释", "professional")
         planning = detector.detect("根据 Word 模板整理文档并保持格式", "planning")
 
         self.assertEqual(professional.mode, "professional")
-        self.assertEqual(professional.task_type, "simple_task")
+        self.assertEqual(professional.task_type, "engineering_task")
         self.assertEqual(planning.mode, "planning")
-        self.assertEqual(planning.task_type, "simple_task")
+        self.assertEqual(planning.task_type, "document_task")
+
+    def test_prompt_strategy_routes_project_markdown_control_to_engineering_analysis(self):
+        raw_prompt = (
+            r"在提示词优化项目 E:\Github\prompt-optimizer-develop 中，分析这个项目是如何实现"
+            "对最终输出内容的控制，让优化后的提示词始终是 Markdown 格式。"
+            "请评估是否可以借鉴。"
+        )
+        parsed = parse_requirement_fallback(raw_prompt, "professional", "engineering_task")
+
+        strategy = route_prompt_strategy(
+            raw_prompt=raw_prompt,
+            requested_mode="professional",
+            resolved_mode="professional",
+            task_type="engineering_task",
+            parsed_requirement=parsed,
+        )
+
+        self.assertEqual(strategy.mode, "professional")
+        self.assertEqual(strategy.task_type, "engineering_analysis")
+        self.assertEqual(strategy.task_adapter, "engineering_analysis")
+        self.assertEqual(strategy.output_shape, "markdown_task_spec_compact")
+        self.assertGreaterEqual(strategy.confidence, 0.75)
+        self.assertTrue(strategy.reasons)
+
+    def test_prompt_strategy_distinguishes_implementation_and_document_tasks(self):
+        implementation = route_prompt_strategy(
+            raw_prompt="请修复后端接口报错，修改代码后运行 pytest 验证",
+            requested_mode="professional",
+            resolved_mode="professional",
+            task_type="engineering_task",
+            parsed_requirement=parse_requirement_fallback("请修复后端接口报错，修改代码后运行 pytest 验证", "professional", "engineering_task"),
+        )
+        document = route_prompt_strategy(
+            raw_prompt="请根据 Word 模板整理报告，保持编号和原格式，输出 Markdown",
+            requested_mode="professional",
+            resolved_mode="professional",
+            task_type="document_task",
+            parsed_requirement=parse_requirement_fallback("请根据 Word 模板整理报告，保持编号和原格式，输出 Markdown", "professional", "document_task"),
+        )
+
+        self.assertEqual(implementation.task_type, "engineering_implementation")
+        self.assertEqual(implementation.task_adapter, "engineering_implementation")
+        self.assertEqual(document.task_type, "document_task")
+        self.assertEqual(document.task_adapter, "document_task")
+
+    def test_prompt_strategy_uses_compact_professional_shape_for_short_inputs(self):
+        raw_prompt = "帮我设计一个浏览器扩展版提示词优化工具，支持读取网页输入框并给出是否覆盖原提示词的选择。"
+        parsed = parse_requirement_fallback(raw_prompt, "professional", "engineering_task")
+
+        strategy = route_prompt_strategy(
+            raw_prompt=raw_prompt,
+            requested_mode="professional",
+            resolved_mode="professional",
+            task_type="engineering_task",
+            parsed_requirement=parsed,
+        )
+
+        self.assertEqual(strategy.mode, "professional")
+        self.assertEqual(strategy.output_shape, "markdown_task_spec_compact")
+        self.assertIn("短输入专业改写使用紧凑结构", " ".join(strategy.reasons))
+
+    def test_professional_prompt_contains_compact_output_contract(self):
+        result = build_prompt_result(
+            raw_prompt="帮我设计一个浏览器扩展版提示词优化工具。",
+            requested_mode="professional",
+            resolved_mode="professional",
+            task_type="engineering_implementation",
+            model="Mock",
+            task_adapter="engineering_implementation",
+            output_shape="markdown_task_spec_compact",
+            routing_reasons=["短输入专业改写使用紧凑结构"],
+        )
+
+        system_content = result.messages[0]["content"]
+        user_content = result.messages[1]["content"]
+        self.assertIn("markdown_task_spec_compact", user_content)
+        self.assertIn("任务目标", system_content)
+        self.assertIn("执行要求", system_content)
+        self.assertIn("输出要求", system_content)
+        self.assertIn("约束条件", system_content)
+        self.assertIn("不要默认展开为六段大模板", system_content)
 
     def test_auto_basic_and_legacy_concise_modes_use_basic_template(self):
         auto_template = load_prompt_template("auto")
@@ -1337,6 +1688,7 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertEqual(result.model, "Mock")
         self.assertIn("global_system", result.selected_templates)
         self.assertIn("mode_system", result.selected_templates)
+        self.assertIn("task_adapter", result.selected_templates)
         self.assertIn("user_runtime", result.selected_templates)
         self.assertEqual([message["role"] for message in result.messages], ["system", "user"])
         self.assertEqual(build_messages("帮我优化需求", "basic", "simple_task"), result.messages)
@@ -1366,6 +1718,26 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertIsInstance(response.parsed_requirement, ParsedRequirement)
         self.assertTrue(response.parsed_requirement.required_actions)
 
+    def test_debug_messages_exposes_strategy_and_task_adapter_template(self):
+        request = OptimizeRequest(
+            raw_prompt=(
+                r"分析 E:\Github\prompt-optimizer-develop 如何控制 Markdown 输出，"
+                "并评估这套机制是否可以被当前项目借鉴。"
+            ),
+            mode="professional",
+        )
+
+        response = debug_messages(request)
+        system_content = response.messages[0]["content"]
+
+        self.assertEqual(response.resolved_mode, "professional")
+        self.assertEqual(response.task_type, "engineering_analysis")
+        self.assertEqual(response.selected_templates["task_adapter"], "tasks/engineering_analysis.md")
+        self.assertIn("Task Adapter Prompt", system_content)
+        self.assertIn("输出格式识别", system_content)
+        self.assertIn("关键实现环节", system_content)
+        self.assertIn("可借鉴性评估", system_content)
+
     def test_debug_messages_warnings_cover_alias_manual_and_suspicious_inputs(self):
         alias_response = debug_messages(OptimizeRequest(raw_prompt="帮我优化需求", mode="codex"))
         manual_response = debug_messages(OptimizeRequest(raw_prompt="给代码函数补充注释", mode="professional"))
@@ -1373,7 +1745,7 @@ class PromptClarifierMvpTest(unittest.TestCase):
         git_response = debug_messages(OptimizeRequest(raw_prompt="请说明 merge 到 main 分支的提交策略", mode="basic"))
 
         self.assertIn("alias codex 已解析为 professional", " ".join(alias_response.warnings))
-        self.assertIn("手动 mode 不会重新根据原始输入选择 mode", " ".join(manual_response.warnings))
+        self.assertIn("手动 mode 只锁定优化深度，task_type 仍按输入识别", " ".join(manual_response.warnings))
         self.assertIn("疑似报告/文档内容但未提供具体正文", " ".join(document_response.warnings))
         self.assertIn("疑似 git/提交/分支任务但未识别为 engineering_task", " ".join(git_response.warnings))
 
@@ -1558,6 +1930,20 @@ class PromptClarifierMvpTest(unittest.TestCase):
         self.assertEqual([message["role"] for message in request_body["messages"]], ["system", "user"])
         self.assertIn("Optimization Background Prompt", request_body["messages"][0]["content"])
         self.assertIn("Runtime Context JSON", request_body["messages"][1]["content"])
+
+    def test_build_messages_includes_output_contract_and_original_prompt_evidence_json(self):
+        messages = build_messages('请保留路径 C:\\Reports\\Q2.docx 和变量 {{tone}}', "professional", "document_task")
+        system_content = messages[0]["content"]
+        user_content = messages[1]["content"]
+
+        self.assertIn("外层响应必须是 JSON", system_content)
+        self.assertIn("optimized_prompt 内部内容可以使用 Markdown", system_content)
+        self.assertNotIn("不要返回 Markdown", system_content)
+        self.assertIn("Original Prompt Evidence JSON", user_content)
+        match = re.search(r"## Original Prompt Evidence JSON\n```json\n(?P<evidence>.*?)\n```", user_content, re.S)
+        self.assertIsNotNone(match)
+        evidence = json.loads(match.group("evidence"))
+        self.assertEqual(evidence["original_prompt"], '请保留路径 C:\\Reports\\Q2.docx 和变量 {{tone}}')
 
 
 if __name__ == "__main__":

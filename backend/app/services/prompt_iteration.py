@@ -9,7 +9,7 @@ from app.schemas.optimize_schema import (
     QualityGateResult,
     SelfCheckResult,
 )
-from app.services.llm_client import generate_llm_result, select_model_label
+from app.services.llm_client import LLMOutputFormatError, generate_llm_result, select_model_label
 from app.services.human_guidance import build_human_guidance, format_guidance_answer
 from app.services.prompt_evaluation import evaluate_prompt
 from app.services.quality_gate import compare_iteration_quality
@@ -44,6 +44,44 @@ def iterate_prompt(request: IterationRequest) -> IterationResponse:
         task_type=task_type,
         evaluator_mode=evaluator_mode,
     )
+    initial_decision = decide_need_refine(
+        previous_self_check=previous_self_check,
+        previous_evaluation=previous_evaluation,
+        user_feedback=request.user_feedback,
+        previous_version=previous_version,
+    )
+    if not initial_decision.should_refine:
+        quality_gate = QualityGateResult(
+            status="accepted",
+            previous_score=_score(previous_evaluation),
+            candidate_score=_score(previous_evaluation),
+            score_delta=0,
+            previous_missing_count=len(previous_self_check.missing_items),
+            candidate_missing_count=len(previous_self_check.missing_items),
+            risk_change=_risk_change(previous_evaluation, previous_evaluation),
+            reasons=[initial_decision.stopping_reason or "无需继续修复"],
+        )
+        return _build_iteration_response(
+            status="completed",
+            mode=mode,
+            task_type=task_type,
+            previous_version=previous_version,
+            optimized_prompt=previous_prompt,
+            clarification=Clarification(confirmed=["上一版提示词已达到当前迭代停止条件"], missing=[]),
+            evaluation=previous_evaluation,
+            previous_evaluation=previous_evaluation,
+            parsed_requirement=parsed_requirement,
+            self_check=previous_self_check,
+            previous_self_check=previous_self_check,
+            refinement_instruction="",
+            decision=initial_decision,
+            quality_gate=quality_gate,
+            candidates=[],
+            selected_candidate_id=None,
+            guidance=None,
+            active_version=previous_version,
+        )
+
     guidance = build_human_guidance(
         previous_self_check=previous_self_check,
         previous_evaluation=previous_evaluation,
@@ -119,6 +157,7 @@ def iterate_prompt(request: IterationRequest) -> IterationResponse:
         selected_candidate = _select_best_candidate(candidates)
         if selected_candidate:
             selected_candidate.selected = True
+            selected_candidate.status = "selected"
             optimized_prompt = selected_candidate.optimized_prompt
             clarification = selected_candidate.clarification
             self_check = selected_candidate.self_check
@@ -374,7 +413,20 @@ def _generate_candidates(
             previous_evaluation=previous_evaluation,
             user_feedback=user_feedback,
         )
-        optimized_prompt, clarification = generate_llm_result(instruction, mode, task_type)
+        try:
+            optimized_prompt, clarification = generate_llm_result(instruction, mode, task_type)
+        except LLMOutputFormatError as exc:
+            candidates.append(
+                _build_generation_failed_candidate(
+                    candidate_id=f"candidate-{index}",
+                    strategy=strategy,
+                    previous_evaluation=previous_evaluation,
+                    previous_self_check=previous_self_check,
+                    error_message=str(exc),
+                )
+            )
+            continue
+
         self_check = run_requirement_self_check(optimized_prompt, parsed_requirement)
         evaluation = evaluate_prompt(
             raw_prompt=raw_prompt,
@@ -401,6 +453,37 @@ def _generate_candidates(
             )
         )
     return candidates
+
+
+def _build_generation_failed_candidate(
+    *,
+    candidate_id: str,
+    strategy: str,
+    previous_evaluation: PromptEvaluation,
+    previous_self_check: SelfCheckResult,
+    error_message: str,
+) -> IterationCandidate:
+    quality_gate = QualityGateResult(
+        status="rejected",
+        previous_score=_score(previous_evaluation),
+        candidate_score=_score(previous_evaluation),
+        score_delta=0,
+        previous_missing_count=len(previous_self_check.missing_items),
+        candidate_missing_count=len(previous_self_check.missing_items),
+        risk_change=_risk_change(previous_evaluation, previous_evaluation),
+        blocking_issues=[f"候选生成失败：{error_message}"],
+    )
+    return IterationCandidate(
+        candidate_id=candidate_id,
+        strategy=strategy,
+        optimized_prompt="",
+        clarification=Clarification(confirmed=[], missing=[error_message]),
+        evaluation=previous_evaluation,
+        self_check=SelfCheckResult(passed=False, warnings=[error_message]),
+        quality_gate=quality_gate,
+        status="generation_failed",
+        error=error_message,
+    )
 
 
 def _select_best_candidate(candidates: list[IterationCandidate]) -> IterationCandidate | None:

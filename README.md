@@ -39,6 +39,12 @@ LLM_MAX_TOKENS=1500
 LLM_TIMEOUT=90
 ENABLE_PRO_MODEL_ROUTING=false
 PRO_MODEL_TASK_TYPES=structured_task,engineering_task
+
+# 可选：LangSmith 调试追踪
+LANGSMITH_TRACING=false
+LANGSMITH_API_KEY=
+LANGSMITH_PROJECT=prompt-clarifier
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
 ```
 
 说明：
@@ -47,6 +53,8 @@ PRO_MODEL_TASK_TYPES=structured_task,engineering_task
 - 其他 `LLM_PROVIDER` 值会按 OpenAI-compatible `POST /chat/completions` 调用真实模型。
 - 真实模型已配置但调用失败时，接口返回 `502`，前端会展示错误，避免误把 Mock 回退当作真实接入成功。
 - `ENABLE_PRO_MODEL_ROUTING=true` 时，命中 `PRO_MODEL_TASK_TYPES` 的任务会使用 `LLM_PRO_MODEL`。
+- `LANGSMITH_API_KEY` 配置后可开启 LangSmith 调试追踪；若只填写 API key 且未显式设置 `LANGSMITH_TRACING=false`，后端会自动启用 tracing，并默认使用 `prompt-clarifier` 项目名。
+- 快速优化统一使用 `/api/optimize` 完整响应，不再默认使用流式输出；LangSmith 记录摘要化输入、输出、节点耗时和关键决策，避免分段 token 日志干扰调试。
 
 ### 1. 一键启动（推荐开发）
 
@@ -220,6 +228,7 @@ npm run build
 | 前端 | React + Vite |
 | 后端 | FastAPI |
 | 工作流编排 | LangGraph |
+| 调试追踪 | LangSmith 摘要 trace，可通过 `.env` 开启 |
 | 模型调用 | OpenAI-compatible Chat Completions，未配置时回退 Mock |
 | 配置管理 | `.env` |
 | 部署方式 | 本地运行，后续可 Docker 化 |

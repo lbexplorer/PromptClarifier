@@ -232,6 +232,8 @@ class IterationCandidate(BaseModel):
     self_check: SelfCheckResult
     quality_gate: QualityGateResult
     selected: bool = False
+    status: str = "generated"
+    error: str | None = None
 
 
 class IterationResponse(BaseModel):
@@ -279,6 +281,10 @@ class PromptBuildResult(BaseModel):
     requested_mode: str
     resolved_mode: str
     task_type: str
+    task_adapter: str = ""
+    output_shape: str = ""
+    strategy_confidence: float | None = None
+    routing_reasons: list[str] = Field(default_factory=list)
     model: str
     selected_templates: dict[str, str]
     sections: list[PromptSection]
