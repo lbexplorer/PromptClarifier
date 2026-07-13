@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchHistoryRecords, persistHistoryRecords } from "./api/history.js";
-import { debugPromptMessages, evaluatePrompt, optimizePrompt } from "./api/optimize.js";
+import { debugPromptMessages, evaluatePrompt, iteratePrompt, optimizePrompt } from "./api/optimize.js";
 import DebugPanel from "./components/DebugPanel.jsx";
 import FeatureNav from "./components/FeatureNav.jsx";
 import HistoryPanel from "./components/HistoryPanel.jsx";
@@ -48,6 +48,10 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [isDebugLoading, setIsDebugLoading] = useState(false);
   const [isEvaluationLoading, setIsEvaluationLoading] = useState(false);
+  const [isIterationLoading, setIsIterationLoading] = useState(false);
+  const [iterationGuidance, setIterationGuidance] = useState(null);
+  const [iterationProgress, setIterationProgress] = useState(null);
+  const [pendingIterationRequest, setPendingIterationRequest] = useState(null);
   const [isHistoryHydrated, setIsHistoryHydrated] = useState(false);
   const [leftPanePercent, setLeftPanePercent] = useState(42);
 
@@ -124,7 +128,8 @@ export default function App() {
 
     setIsLoading(true);
     try {
-      const data = await optimizePrompt({ raw_prompt: promptForRequest, mode });
+      const payload = { raw_prompt: promptForRequest, mode };
+      const data = await optimizePrompt(payload);
       const newRecord = createHistoryRecord({
         rawPrompt: promptForRequest,
         requestedMode: mode,
@@ -137,6 +142,9 @@ export default function App() {
         setRawPrompt(promptForRequest);
       }
       setResult(data);
+      setIterationGuidance(null);
+      setIterationProgress(null);
+      setPendingIterationRequest(null);
       setResultActiveTab("result");
       setCurrentRecord(newRecord);
       setSourceRecord(newRecord);
@@ -199,6 +207,159 @@ export default function App() {
     } finally {
       setIsEvaluationLoading(false);
     }
+  }
+
+  function buildIterationRequest(options = {}, guidanceAnswer = null) {
+    const focusItems = Array.isArray(options.focusItems) ? options.focusItems.filter(Boolean) : [];
+    const customFocus = options.customFocus?.trim();
+    const feedbackLines = [...focusItems, customFocus].filter(Boolean);
+
+    return {
+      raw_prompt: rawPrompt,
+      previous_optimized_prompt: result?.optimized_prompt || "",
+      mode: result?.mode || mode,
+      task_type: result?.task_type || currentRecord?.taskType || "simple_task",
+      version: Number(currentRecord?.version || result?.version || 1),
+      user_feedback: feedbackLines.length ? feedbackLines.map((item) => `- ${item}`).join("\n") : "",
+      evaluator_mode: evaluatorMode,
+      evaluation: result?.evaluation || currentRecord?.evaluation || null,
+      previous_quality_gate: result?.quality_gate || currentRecord?.iteration?.qualityGate || null,
+      candidate_count: 3,
+      guidance_answer: guidanceAnswer,
+    };
+  }
+
+  function setIterationStep(status, activeStep, logs, candidates = []) {
+    setIterationProgress({
+      status,
+      activeStep,
+      logs,
+      candidates,
+    });
+  }
+
+  function applyIterationResponse(data) {
+    const updatedResult = { ...data };
+    setResult(updatedResult);
+    setResultActiveTab("result");
+    setIterationGuidance(null);
+    setPendingIterationRequest(null);
+
+    const isAccepted = data.quality_gate?.status === "accepted" || data.quality_gate?.status === "accepted_with_warning";
+    const previousVersion = Number(currentRecord?.version || data.previous_version || 1);
+    const nextVersion = Number(data.version || data.active_version || previousVersion);
+
+    if (isAccepted && nextVersion > previousVersion) {
+      const newRecord = createHistoryRecord({
+        rawPrompt,
+        requestedMode: mode,
+        response: data,
+        existingRecords: historyRecords,
+        sourceRecord: currentRecord || sourceRecord,
+      });
+      setCurrentRecord(newRecord);
+      setSourceRecord(newRecord);
+      setHistoryRecords((records) => [newRecord, ...records]);
+      return;
+    }
+
+    if (currentRecord) {
+      const lastIterationRejected = {
+        at: new Date().toISOString(),
+        reasons: data.quality_gate?.blocking_issues || data.quality_gate?.reasons || [],
+        candidateCount: data.candidates?.length || 0,
+      };
+      const updatedRecords = updateHistoryRecord(historyRecords, currentRecord.id, {
+        lastIterationRejected,
+        iteration: data.quality_gate ? {
+          status: data.status,
+          qualityGate: data.quality_gate,
+          candidates: data.candidates || [],
+          selectedCandidateId: data.selected_candidate_id || null,
+        } : currentRecord.iteration,
+      });
+      setHistoryRecords(updatedRecords);
+      setCurrentRecord({ ...currentRecord, lastIterationRejected });
+    }
+  }
+
+  async function handleIterate(options = {}) {
+    setError("");
+    setCopiedLabel("");
+
+    if (!result?.optimized_prompt) {
+      setError("请先完成一次提示词优化。");
+      return;
+    }
+
+    const requestPayload = buildIterationRequest(options);
+    if (!requestPayload.raw_prompt.trim()) {
+      setError("请先输入原始需求。");
+      return;
+    }
+
+    setIsIterationLoading(true);
+    setIterationGuidance(null);
+    setPendingIterationRequest(null);
+    setIterationStep("preparing", "context", ["构建迭代上下文", "复用已有分析结果和上一版提示词"]);
+
+    try {
+      const data = await iteratePrompt(requestPayload);
+      if (data.status === "guidance_required") {
+        setIterationGuidance(data.guidance);
+        setPendingIterationRequest(requestPayload);
+        setIterationStep("guidance_required", "guidance", ["已完成上下文检查", "需要用户确认下一轮优化方向"]);
+        return;
+      }
+
+      setIterationStep(
+        data.quality_gate?.status === "rejected" ? "rejected" : "completed",
+        "selection",
+        ["已生成候选版本", "已完成质量评估", data.selected_candidate_id ? `已选择 ${data.selected_candidate_id}` : "本轮未找到更优版本"],
+        data.candidates || [],
+      );
+      applyIterationResponse(data);
+    } catch (requestError) {
+      setError(requestError.message);
+      setIterationStep("error", "selection", ["迭代优化失败"]);
+    } finally {
+      setIsIterationLoading(false);
+    }
+  }
+
+  async function handleSubmitIterationGuidance(answer) {
+    if (!pendingIterationRequest) {
+      setError("当前没有待继续的迭代请求。");
+      return;
+    }
+
+    setError("");
+    setCopiedLabel("");
+    setIsIterationLoading(true);
+    setIterationGuidance(null);
+    setIterationStep("generating", "candidates", ["已提交用户引导", "正在生成多候选版本"]);
+
+    try {
+      const data = await iteratePrompt({ ...pendingIterationRequest, guidance_answer: answer });
+      setIterationStep(
+        data.quality_gate?.status === "rejected" ? "rejected" : "completed",
+        "selection",
+        ["已生成候选版本", "已完成质量评估", data.selected_candidate_id ? `已选择 ${data.selected_candidate_id}` : "本轮未找到更优版本"],
+        data.candidates || [],
+      );
+      applyIterationResponse(data);
+    } catch (requestError) {
+      setError(requestError.message);
+      setIterationStep("error", "selection", ["迭代优化失败"]);
+    } finally {
+      setIsIterationLoading(false);
+    }
+  }
+
+  function handleCancelIterationGuidance() {
+    setIterationGuidance(null);
+    setPendingIterationRequest(null);
+    setIterationProgress(null);
   }
 
   async function handleDebugMessages() {
@@ -416,12 +577,18 @@ export default function App() {
           onCopied={handleCopied}
           currentRecord={currentRecord}
           onReoptimize={(nextFocus) => handleOptimize({ sourceRecord: currentRecord, ...nextFocus })}
+          onIterate={handleIterate}
+          iterationGuidance={iterationGuidance}
+          iterationProgress={iterationProgress}
+          onSubmitIterationGuidance={handleSubmitIterationGuidance}
+          onCancelIterationGuidance={handleCancelIterationGuidance}
           onFeedback={handleFeedback}
           onAnalyze={handleAnalyzePrompt}
           evaluatorMode={evaluatorMode}
           onEvaluatorModeChange={setEvaluatorMode}
           onActiveTabChange={setResultActiveTab}
           isLoading={isLoading}
+          isIterationLoading={isIterationLoading}
           isEvaluationLoading={isEvaluationLoading}
         />
       </div>

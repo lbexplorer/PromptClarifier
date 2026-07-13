@@ -8,7 +8,7 @@ PromptClarifier 是一个面向日常 AI 使用场景的需求澄清与提示词
 
 本项目适合用于 ChatGPT、Claude、豆包、Codex 等 AI 工具的提示词优化场景。
 
-当前版本进入第二阶段稳定版：前端输入原始需求并手动选择优化方向，调用后端 `POST /api/optimize`，后端可通过 `.env` 接入 OpenAI-compatible 大模型服务，返回真实提示词优化结果和需求澄清；未配置模型时仍可使用 Mock 结果进行本地调试。后端已将提示词选择统一为 `mode` 单一路由，并按 `prompts/modes/<mode>/system.md` 管理模式系统提示词。
+当前版本进入第二阶段稳定版：前端输入原始需求并手动选择优化方向，调用后端 `POST /api/optimize`，后端可通过 `.env` 接入 OpenAI-compatible 大模型服务，返回真实提示词优化结果和需求澄清；未配置模型时仍可使用 Mock 结果进行本地调试。后端已将提示词选择统一为 `mode` 单一路由，并按 `prompts/modes/<mode>/system.md` 管理模式系统提示词。优化主流程已接入 LangGraph，由 `OptimizationGraph` 编排 mode 解析、需求解析、提示词生成和响应组装，当前仍保持原有 API 响应结构。
 
 ## 快速开始
 
@@ -39,6 +39,12 @@ LLM_MAX_TOKENS=1500
 LLM_TIMEOUT=90
 ENABLE_PRO_MODEL_ROUTING=false
 PRO_MODEL_TASK_TYPES=structured_task,engineering_task
+
+# 可选：LangSmith 调试追踪
+LANGSMITH_TRACING=false
+LANGSMITH_API_KEY=
+LANGSMITH_PROJECT=prompt-clarifier
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
 ```
 
 说明：
@@ -47,8 +53,18 @@ PRO_MODEL_TASK_TYPES=structured_task,engineering_task
 - 其他 `LLM_PROVIDER` 值会按 OpenAI-compatible `POST /chat/completions` 调用真实模型。
 - 真实模型已配置但调用失败时，接口返回 `502`，前端会展示错误，避免误把 Mock 回退当作真实接入成功。
 - `ENABLE_PRO_MODEL_ROUTING=true` 时，命中 `PRO_MODEL_TASK_TYPES` 的任务会使用 `LLM_PRO_MODEL`。
+- `LANGSMITH_API_KEY` 配置后可开启 LangSmith 调试追踪；若只填写 API key 且未显式设置 `LANGSMITH_TRACING=false`，后端会自动启用 tracing，并默认使用 `prompt-clarifier` 项目名。
+- 快速优化统一使用 `/api/optimize` 完整响应，不再默认使用流式输出；LangSmith 记录摘要化输入、输出、节点耗时和关键决策，避免分段 token 日志干扰调试。
 
 ### 1. 一键启动（推荐开发）
+
+Windows 下可直接双击项目根目录的：
+
+```text
+启动项目.bat
+```
+
+该脚本会调用 `start-dev.ps1`，分别打开后端和前端终端窗口。
 
 在项目根目录执行：
 
@@ -159,6 +175,7 @@ npm run build
 |---|---|
 | 原始需求输入 | 输入需要优化的原始提示词或任务描述 |
 | 优化方式选择 | 手动选择自动判断、基础优化、专业改写、步骤规划 |
+| 需求结构化解析 | 生成前抽取意图、约束、动作、输出、路径、术语和原文句子 |
 | 提示词优化 | 生成更清晰、可复制使用的优化后提示词 |
 | 需求澄清 | 输出已明确的信息和仍需补充的信息 |
 | 模式切换 | 前端将选择的 `mode` 传给后端，后端按优化方式加载对应提示词模板 |
@@ -204,12 +221,14 @@ npm run build
 
 ## 技术栈
 
-第一阶段 MVP 采用：
+当前版本采用：
 
 | 模块 | 技术 |
 |---|---|
 | 前端 | React + Vite |
 | 后端 | FastAPI |
+| 工作流编排 | LangGraph |
+| 调试追踪 | LangSmith 摘要 trace，可通过 `.env` 开启 |
 | 模型调用 | OpenAI-compatible Chat Completions，未配置时回退 Mock |
 | 配置管理 | `.env` |
 | 部署方式 | 本地运行，后续可 Docker 化 |
@@ -223,6 +242,7 @@ prompt-clarifier/
 │   ├── app/
 │   │   ├── main.py
 │   │   ├── api/
+│   │   ├── graphs/
 │   │   ├── schemas/
 │   │   └── services/
 │   ├── requirements.txt

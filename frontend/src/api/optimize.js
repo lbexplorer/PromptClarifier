@@ -51,6 +51,32 @@ export async function evaluatePrompt(payload) {
 }
 
 /**
+ * Run one user-triggered iterative optimization pass.
+ *
+ * @param {object} payload - Previous prompt version, analysis context, and
+ * optional Human Guidance answer.
+ * @returns {Promise<object>} Parsed IterationResponse returned by /api/iterate.
+ * @throws {Error} Throws the backend error detail when the request fails.
+ */
+export async function iteratePrompt(payload) {
+  const response = await fetch("/api/iterate", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.detail || "迭代优化请求失败");
+  }
+
+  return data;
+}
+
+/**
  * Request a prompt construction trace without invoking the model.
  *
  * @param {{raw_prompt: string, mode: string}} payload - Raw prompt text and the

@@ -44,6 +44,17 @@ export function createHistoryRecord({ rawPrompt, requestedMode, response, existi
     resolvedMode: response?.mode || requestedMode,
     taskType: response?.task_type || "",
     model: response?.model || "Mock",
+    iteration: response?.quality_gate
+      ? {
+          status: response?.status || "completed",
+          activeVersion: response?.active_version || response?.version || version,
+          candidateVersion: response?.candidate_version || version,
+          selectedCandidateId: response?.selected_candidate_id || null,
+          qualityGate: response?.quality_gate,
+          candidates: response?.candidates || [],
+          guidance: response?.guidance || null,
+        }
+      : null,
     createdAt,
     copied: false,
     feedback: "none",
@@ -63,6 +74,13 @@ export function recordToResult(record) {
     clarification: record.clarification,
     full_text: record.fullText,
     evaluation: record.evaluation || null,
+    status: record.iteration?.status || "completed",
+    active_version: record.iteration?.activeVersion || record.version,
+    candidate_version: record.iteration?.candidateVersion || record.version,
+    selected_candidate_id: record.iteration?.selectedCandidateId || null,
+    quality_gate: record.iteration?.qualityGate || null,
+    candidates: record.iteration?.candidates || [],
+    guidance: record.iteration?.guidance || null,
   };
 }
 

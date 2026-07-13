@@ -1,4 +1,6 @@
 fastapi
+langgraph
 uvicorn
 pydantic
 python-dotenv
+langsmith

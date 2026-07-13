@@ -6,7 +6,7 @@ from urllib import error, request
 from dotenv import load_dotenv
 
 from app.schemas.optimize_schema import Clarification, PromptBuildResult, PromptSection
-from app.services.prompt_templates import load_mode_prompt, load_system_prompt, load_user_runtime_prompt
+from app.services.prompt_templates import load_mode_prompt, load_system_prompt, load_task_adapter_prompt, load_user_runtime_prompt
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -21,6 +21,10 @@ class LLMClientError(Exception):
         The API layer converts this exception into HTTP 502. This avoids hiding
         real integration failures behind mock fallback behavior.
     """
+
+
+class LLMOutputFormatError(LLMClientError):
+    """Error raised when the model response content violates the output contract."""
 
 
 def _load_env() -> None:
@@ -110,7 +114,35 @@ def generate_mock_result(raw_prompt: str, mode: str, task_type: str) -> tuple[st
     """
     text = raw_prompt.strip()
 
-    if mode in {"professional", "structured"}:
+    if mode in {"professional", "structured"} and task_type != "engineering_analysis" and len("".join(text.split())) <= 220:
+        optimized_prompt = (
+            "# 任务目标\n"
+            f"请基于以下原始需求完成任务：{text}\n\n"
+            "## 执行要求\n"
+            "- 明确任务对象、关键动作和需要保留的约束。\n"
+            "- 按可执行顺序组织要求，避免泛泛描述。\n\n"
+            "## 输出要求\n"
+            "- 输出可直接复制给 AI 使用的提示词。\n"
+            "- 保持结构清晰，避免过度扩写。\n\n"
+            "## 约束条件\n"
+            "- 不编造用户未提供的事实、路径、文件或业务背景。\n"
+            "- 保留原始需求中的专有术语、变量、路径和明确限制。"
+        )
+    elif mode in {"professional", "structured"} and task_type == "engineering_analysis":
+        optimized_prompt = (
+            "# 任务目标\n"
+            f"请围绕以下原始需求完成工程分析：{text}\n\n"
+            "## 分析范围\n"
+            "- 识别目标项目、相关模块、模板、配置或输出链路。\n"
+            "- 说明输出格式控制、提示词模板、后处理或约束机制如何协同工作。\n\n"
+            "## 执行要求\n"
+            "1. 先理解任务意图，再定位可能相关的代码与配置。\n"
+            "2. 拆解关键实现环节，说明每一步如何影响最终输出。\n"
+            "3. 评估该机制是否可被其他提示词优化项目借鉴，并说明限制与风险。\n\n"
+            "## 输出格式\n"
+            "请使用 Markdown 小标题和编号列表输出分析结论，避免泛泛而谈。"
+        )
+    elif mode in {"professional", "structured"}:
         optimized_prompt = (
             "任务目标：\n"
             f"请基于以下原始需求完成任务：{text}\n\n"
@@ -139,7 +171,14 @@ def generate_mock_result(raw_prompt: str, mode: str, task_type: str) -> tuple[st
     return optimized_prompt, clarification
 
 
-def generate_llm_result(raw_prompt: str, mode: str, task_type: str) -> tuple[str, Clarification]:
+def generate_llm_result(
+    raw_prompt: str,
+    mode: str,
+    task_type: str,
+    task_adapter: str = "",
+    output_shape: str = "",
+    routing_reasons: list[str] | None = None,
+) -> tuple[str, Clarification]:
     """Generate an optimized prompt through mock or real model execution.
 
     Args:
@@ -162,20 +201,8 @@ def generate_llm_result(raw_prompt: str, mode: str, task_type: str) -> tuple[str
     if provider in {"", "mock"} or not api_key or not model:
         return generate_mock_result(raw_prompt, mode, task_type)
 
-    payload = _post_chat_completion(raw_prompt, mode, task_type)
-    optimized_prompt = str(payload.get("optimized_prompt", "")).strip()
-    clarification_data = payload.get("clarification", {})
-    confirmed = clarification_data.get("confirmed", [])
-    missing = clarification_data.get("missing", [])
-
-    if not optimized_prompt or not isinstance(confirmed, list) or not isinstance(missing, list):
-        raise LLMClientError("LLM response does not match expected schema.")
-
-    clarification = Clarification(
-        confirmed=[str(item) for item in confirmed if str(item).strip()],
-        missing=[str(item) for item in missing if str(item).strip()],
-    )
-    return optimized_prompt, clarification
+    payload = _post_chat_completion(raw_prompt, mode, task_type, task_adapter, output_shape, routing_reasons or [])
+    return normalize_optimization_payload(payload)
 
 
 def select_model_label(task_type: str) -> str:
@@ -204,6 +231,10 @@ def build_prompt_result(
     resolved_mode: str,
     task_type: str,
     model: str,
+    task_adapter: str = "",
+    output_shape: str = "",
+    strategy_confidence: float | None = None,
+    routing_reasons: list[str] | None = None,
 ) -> PromptBuildResult:
     """Build chat messages and expose each prompt section for debugging.
 
@@ -219,13 +250,22 @@ def build_prompt_result(
     """
     system_template = load_system_prompt()
     mode_template = load_mode_prompt(resolved_mode)
+    task_adapter_template = load_task_adapter_prompt(task_adapter)
     user_runtime_template = load_user_runtime_prompt()
     normalized_prompt = raw_prompt.strip()
+    routing_reasons = routing_reasons or []
     runtime_context = {
         "mode": resolved_mode,
         "task_type": task_type,
+        "task_adapter": task_adapter,
+        "output_shape": output_shape,
+        "routing_reasons": routing_reasons,
+    }
+    evidence_context = {
+        "original_prompt": normalized_prompt,
     }
     context_json = "```json\n" f"{json.dumps(runtime_context, ensure_ascii=False, indent=2)}\n" "```"
+    evidence_json = "```json\n" f"{json.dumps(evidence_context, ensure_ascii=False, indent=2)}\n" "```"
 
     sections = [
         _make_prompt_section(
@@ -240,25 +280,44 @@ def build_prompt_result(
             source=mode_template.name,
             content=mode_template.content,
         ),
-        _make_prompt_section(
-            name="Runtime Instructions",
-            role="user",
-            source=user_runtime_template.name,
-            content=user_runtime_template.content,
-        ),
-        _make_prompt_section(
-            name="Original Prompt",
-            role="user",
-            source="request.raw_prompt",
-            content=normalized_prompt,
-        ),
-        _make_prompt_section(
-            name="Runtime Context JSON",
-            role="user",
-            source="runtime.context",
-            content=context_json,
-        ),
     ]
+    if task_adapter_template is not None:
+        sections.append(
+            _make_prompt_section(
+                name="Task Adapter Prompt",
+                role="system",
+                source=task_adapter_template.name,
+                content=task_adapter_template.content,
+            )
+        )
+    sections.extend(
+        [
+            _make_prompt_section(
+                name="Runtime Instructions",
+                role="user",
+                source=user_runtime_template.name,
+                content=user_runtime_template.content,
+            ),
+            _make_prompt_section(
+                name="Original Prompt",
+                role="user",
+                source="request.raw_prompt",
+                content=normalized_prompt,
+            ),
+            _make_prompt_section(
+                name="Runtime Context JSON",
+                role="user",
+                source="runtime.context",
+                content=context_json,
+            ),
+            _make_prompt_section(
+                name="Original Prompt Evidence JSON",
+                role="user",
+                source="request.raw_prompt.evidence",
+                content=evidence_json,
+            ),
+        ]
+    )
 
     system_content = _join_prompt_sections(
         *[(section.name, section.content) for section in sections if section.role == "system"]
@@ -272,10 +331,15 @@ def build_prompt_result(
         requested_mode=(requested_mode or "auto").strip().lower() or "auto",
         resolved_mode=resolved_mode,
         task_type=task_type,
+        task_adapter=task_adapter,
+        output_shape=output_shape,
+        strategy_confidence=strategy_confidence,
+        routing_reasons=routing_reasons,
         model=model,
         selected_templates={
             "global_system": system_template.name,
             "mode_system": mode_template.name,
+            "task_adapter": task_adapter_template.name if task_adapter_template is not None else "",
             "user_runtime": user_runtime_template.name,
         },
         sections=sections,
@@ -354,12 +418,12 @@ def _build_prompt_warnings(raw_prompt: str, requested_mode: str, resolved_mode: 
     if raw_mode in mode_aliases:
         warnings.append(f"requested_mode alias {raw_mode} 已解析为 {resolved_mode}")
     if raw_mode in {"basic", "professional", "planning"}:
-        warnings.append("手动 mode 不会重新根据原始输入选择 mode")
+        warnings.append("手动 mode 只锁定优化深度，task_type 仍按输入识别")
     if task_type == "simple_task":
         warnings.append("simple_task 不触发复杂任务模型路由")
     if _looks_like_document_without_body(raw_prompt):
         warnings.append("输入疑似报告/文档内容但未提供具体正文")
-    if _looks_like_git_task(raw_prompt) and task_type != "engineering_task":
+    if _looks_like_git_task(raw_prompt) and task_type not in {"engineering_task", "engineering_analysis", "engineering_implementation"}:
         warnings.append("输入疑似 git/提交/分支任务但未识别为 engineering_task")
 
     return warnings
@@ -397,7 +461,14 @@ def _join_prompt_sections(*sections: tuple[str, str]) -> str:
     return "\n\n".join(rendered_sections)
 
 
-def _post_chat_completion(raw_prompt: str, mode: str, task_type: str) -> dict:
+def _post_chat_completion(
+    raw_prompt: str,
+    mode: str,
+    task_type: str,
+    task_adapter: str = "",
+    output_shape: str = "",
+    routing_reasons: list[str] | None = None,
+) -> dict:
     """Call an OpenAI-compatible chat completion endpoint and parse content.
 
     Args:
@@ -417,7 +488,16 @@ def _post_chat_completion(raw_prompt: str, mode: str, task_type: str) -> dict:
     endpoint = f"{base_url}/chat/completions"
     body = {
         "model": model,
-        "messages": build_messages(raw_prompt, mode, task_type),
+        "messages": build_prompt_result(
+            raw_prompt=raw_prompt,
+            requested_mode=mode,
+            resolved_mode=mode,
+            task_type=task_type,
+            model=model,
+            task_adapter=task_adapter,
+            output_shape=output_shape,
+            routing_reasons=routing_reasons or [],
+        ).messages,
         "temperature": _env_float("LLM_TEMPERATURE", 0.3),
         "response_format": {"type": "json_object"},
     }
@@ -431,7 +511,7 @@ def _post_chat_completion(raw_prompt: str, mode: str, task_type: str) -> dict:
     except (KeyError, IndexError, TypeError) as exc:
         raise LLMClientError("LLM response is missing message content.") from exc
 
-    return _parse_json_content(content)
+    return parse_json_object_content(content)
 
 
 def _send_chat_completion_request(endpoint: str, body: dict) -> dict:
@@ -475,19 +555,20 @@ def _send_chat_completion_request(endpoint: str, body: dict) -> dict:
         raise LLMClientError("LLM provider returned invalid JSON.") from exc
 
 
-def _parse_json_content(content: str) -> dict:
+def parse_json_object_content(content: str) -> dict:
     """Parse assistant message content as JSON.
 
     Args:
         content: Raw assistant message content. It may be plain JSON or wrapped
-        in a markdown code fence.
+        in a markdown code fence, and may include short explanatory text around
+        the JSON object.
 
     Returns:
         dict: Parsed model payload containing ``optimized_prompt`` and
         ``clarification``.
 
     Raises:
-        LLMClientError: If the content cannot be decoded as JSON.
+        LLMOutputFormatError: If the content cannot be decoded as a JSON object.
     """
     text = content.strip()
     if text.startswith("```"):
@@ -499,9 +580,104 @@ def _parse_json_content(content: str) -> dict:
         text = "\n".join(lines).strip()
 
     try:
-        return json.loads(text)
+        payload = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise LLMClientError("LLM message content is not valid JSON.") from exc
+        extracted = _extract_first_json_object(text)
+        if extracted is None:
+            raise LLMOutputFormatError("LLM message content is not valid JSON.") from exc
+        try:
+            payload = json.loads(extracted)
+        except json.JSONDecodeError as nested_exc:
+            raise LLMOutputFormatError("LLM message content is not valid JSON.") from nested_exc
+
+    if not isinstance(payload, dict):
+        raise LLMOutputFormatError("LLM message content is not a JSON object.")
+    return payload
+
+
+def _parse_json_content(content: str) -> dict:
+    """Backward-compatible wrapper used by parser and judge modules."""
+    return parse_json_object_content(content)
+
+
+def normalize_optimization_payload(payload: dict) -> tuple[str, Clarification]:
+    """Normalize and validate the optimizer response payload.
+
+    The API contract stays strict while tolerating common model field aliases.
+    This keeps format recovery centralized for fast and iteration paths instead
+    of letting every caller handle model drift differently.
+    """
+    if not isinstance(payload, dict):
+        raise LLMOutputFormatError("LLM response is not a JSON object.")
+
+    optimized_prompt = _first_non_empty_string(
+        payload,
+        ("optimized_prompt", "prompt", "result", "optimizedPrompt", "content"),
+    )
+    if not optimized_prompt:
+        raise LLMOutputFormatError("LLM response is missing optimized_prompt.")
+
+    clarification_data = payload.get("clarification") or {}
+    if not isinstance(clarification_data, dict):
+        clarification_data = {}
+
+    confirmed = _normalize_string_list(clarification_data.get("confirmed", []))
+    missing = _normalize_string_list(clarification_data.get("missing", []))
+    return optimized_prompt, Clarification(confirmed=confirmed, missing=missing)
+
+
+def _first_non_empty_string(payload: dict, keys: tuple[str, ...]) -> str:
+    for key in keys:
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _normalize_string_list(value) -> list[str]:
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    if isinstance(value, str) and value.strip():
+        return [value.strip()]
+    return []
+
+
+def _extract_first_json_object(text: str) -> str | None:
+    start = text.find("{")
+    while start >= 0:
+        candidate = _scan_json_object_from(text, start)
+        if candidate is not None:
+            return candidate
+        start = text.find("{", start + 1)
+    return None
+
+
+def _scan_json_object_from(text: str, start: int) -> str | None:
+    depth = 0
+    in_string = False
+    escaped = False
+
+    for index in range(start, len(text)):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : index + 1]
+
+    return None
 
 
 def _select_model(task_type: str) -> str:
@@ -531,4 +707,6 @@ def _select_model(task_type: str) -> str:
         return pro_model
 
     return default_model
+
+
 

@@ -3,8 +3,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.history import router as history_router
 from app.api.optimize import router as optimize_router
+from app.observability.langsmith import configure_langsmith_environment
 
 
+configure_langsmith_environment()
 app = FastAPI(title="PromptClarifier API")
 
 app.add_middleware(
