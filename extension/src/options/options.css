@@ -1,0 +1,62 @@
+:root {
+  color: #1f1f27;
+  background: #f7f7fb;
+  font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, input { font: inherit; }
+
+.options-shell {
+  width: min(720px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 56px 0;
+}
+
+.options-header { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 24px; }
+.brand-mark {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
+  color: white; background: linear-gradient(145deg, #7b5cff, #5b34f0); font-size: 22px;
+  box-shadow: 0 12px 28px rgba(91, 52, 240, .24);
+}
+.eyebrow { margin: 0 0 4px; color: #7048f5; font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+h1 { margin: 0; font-size: 28px; }
+.options-header p:last-child { margin: 8px 0 0; color: #686875; }
+
+.settings-card, .privacy-note {
+  border: 1px solid #e5e3ed; border-radius: 18px; background: white;
+  box-shadow: 0 16px 44px rgba(34, 26, 61, .07);
+}
+.settings-card { padding: 24px; }
+.toggle-row { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding-bottom: 22px; border-bottom: 1px solid #efedf4; }
+.toggle-row span, .field-group { display: grid; gap: 6px; }
+small { color: #777583; font-size: 13px; line-height: 1.5; }
+.toggle-row input { width: 42px; height: 22px; accent-color: #7048f5; }
+.field-group { margin-top: 22px; font-weight: 650; }
+.field-group input {
+  width: 100%; margin-top: 4px; padding: 12px 14px; border: 1px solid #d9d6e2;
+  border-radius: 10px; outline: none; color: #26242d; background: #fcfbfe;
+}
+.field-group input:focus { border-color: #7956f5; box-shadow: 0 0 0 3px rgba(121, 86, 245, .12); }
+.action-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+button { padding: 11px 18px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; font-weight: 650; }
+button:disabled { opacity: .55; cursor: wait; }
+.primary-button { color: white; background: #7048f5; }
+.secondary-button { color: #4e3a9b; border-color: #d8d0fa; background: #f7f4ff; }
+.danger-button { color: #a33232; border-color: #efcaca; background: #fff6f5; }
+.managed-note { margin: 14px 0 0; color: #777583; font-size: 13px; line-height: 1.55; }
+.status-message { margin: 18px 0 0; padding: 11px 13px; border-radius: 10px; font-size: 14px; }
+.status-message.success { color: #17643a; background: #eaf8f0; }
+.status-message.error { color: #9d2a2a; background: #fff0ef; }
+.privacy-note { margin-top: 18px; padding: 18px 20px; color: #55525e; }
+.privacy-note p { margin: 7px 0 0; line-height: 1.6; }
+
+@media (max-width: 560px) {
+  .options-shell { padding: 28px 0; }
+  .options-header { align-items: center; }
+  h1 { font-size: 23px; }
+  .settings-card { padding: 18px; }
+  .action-row button { width: 100%; }
+}

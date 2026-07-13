@@ -4,7 +4,16 @@ param(
     [string]$Target = "all",
 
     [switch]$SkipInstall,
-    [switch]$DryRun
+    [switch]$DryRun,
+
+    [switch]$Hidden,
+
+    [switch]$Managed,
+
+    [string]$PidFile = "",
+
+    [ValidateRange(1, 1440)]
+    [int]$IdleMinutes = 20
 )
 
 $ErrorActionPreference = "Stop"
@@ -127,16 +136,35 @@ function Start-DevTerminal {
         return
     }
 
-    Start-Process -FilePath $shell -ArgumentList @("-NoExit", "-Command", $terminalCommand) -WindowStyle Normal | Out-Null
+    $shellArguments = if ($Hidden) {
+        @("-NoProfile", "-Command", $terminalCommand)
+    }
+    else {
+        @("-NoExit", "-Command", $terminalCommand)
+    }
+    $windowStyle = if ($Hidden) { "Hidden" } else { "Normal" }
+    Start-Process -FilePath $shell -ArgumentList $shellArguments -WindowStyle $windowStyle | Out-Null
     Write-DevLog "Started $Name"
 }
 
 function Start-Backend {
     Ensure-BackendReady
+    if ($Managed -and [string]::IsNullOrWhiteSpace($PidFile)) {
+        throw "Managed backend mode requires -PidFile."
+    }
+
+    $backendCommand = if ($Managed) {
+        $safePidFile = $PidFile.Replace("'", "''")
+        $idleSeconds = $IdleMinutes * 60
+        "& '.\.venv\Scripts\python.exe' -m app.managed_server --host 127.0.0.1 --port 8000 --idle-seconds $idleSeconds --pid-file '$safePidFile'"
+    }
+    else {
+        "& '.\.venv\Scripts\python.exe' -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+    }
     Start-DevTerminal `
         -Name "PromptClarifier Backend" `
         -WorkingDirectory $BackendDir `
-        -Command "& '.\.venv\Scripts\python.exe' -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000"
+        -Command $backendCommand
 }
 
 function Start-Frontend {

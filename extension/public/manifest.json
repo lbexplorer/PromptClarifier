@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "PromptClarifier",
+  "version": "0.1.0",
+  "description": "在 ChatGPT 输入框中快速优化提示词。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApc26qAGcSMmKnhswLW/y2R5ZgClvemy331y4AAMf4AEmT5QeeRw4ZYKgPwUMJEzzcvLHLKqLuUsq+x/jRHwN8PGrdu1z37C32us8tbA/py/R6V/5/Jqv3n2IPEfyPWy3ZeXhP5m0Ex/6J7X8QGCRyzm3JPxd95x3lqPHSaaLd5mGcn6o9Jd7DpPdsbZD5/DRHBicNZVE3TZOyHexFXbC10sCqA457+HuddMdpEhz44wDcw8jAmMeiDZ4GpaVyps6uRnIoCwTJc/9fsd4aNVvys/oifDRrf2aq9HUkU3uMjB0Ky5ALu5mXHnV79RjsSex0nSxqNCz4/EsFl6Lf5bjgQIDAQAB",
+  "permissions": [
+    "storage",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "assets/service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "assets/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}
