@@ -1,0 +1,24 @@
+{
+  "name": "prompt-clarifier-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "test": "vitest run",
+    "build:base": "vite build",
+    "build:content": "vite build --config vite.content.config.js",
+    "verify:dist": "node scripts/verify-dist.mjs",
+    "build": "npm run build:base && npm run build:content && npm run verify:dist"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.0.0",
+    "vite": "^6.0.5",
+    "vitest": "^3.0.0"
+  }
+}

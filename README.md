@@ -8,7 +8,7 @@ PromptClarifier 是一个面向日常 AI 使用场景的需求澄清与提示词
 
 本项目适合用于 ChatGPT、Claude、豆包、Codex 等 AI 工具的提示词优化场景。
 
-当前版本进入第二阶段稳定版：前端输入原始需求并手动选择优化方向，调用后端 `POST /api/optimize`，后端可通过 `.env` 接入 OpenAI-compatible 大模型服务，返回真实提示词优化结果和需求澄清；未配置模型时仍可使用 Mock 结果进行本地调试。后端已将提示词选择统一为 `mode` 单一路由，并按 `prompts/modes/<mode>/system.md` 管理模式系统提示词。优化主流程已接入 LangGraph，由 `OptimizationGraph` 编排 mode 解析、需求解析、提示词生成和响应组装，当前仍保持原有 API 响应结构。
+当前版本包含稳定的本地 Web 应用和 Chrome 浏览器扩展 MVP。Web 前端支持手动选择优化方向；浏览器扩展首期仅支持 ChatGPT，在当前输入框上方提供右对齐的 `basic` 快速优化按钮，窄输入区域自动降级为图标按钮。两端均复用 `POST /api/optimize`，后端通过 LangGraph 完成 mode/task 检测、需求解析、策略路由、提示词生成、本地 SelfCheck 和响应组装，并保持现有 API 响应结构。后端可通过 `.env` 接入 OpenAI-compatible 大模型服务；未配置模型时仍可使用 Mock 结果调试。
 
 ## 快速开始
 
@@ -118,6 +118,18 @@ GET http://127.0.0.1:8000/health
 POST http://127.0.0.1:8000/api/optimize
 ```
 
+`/health` 不只检查端口，还返回稳定服务身份和受管状态：
+
+```json
+{
+  "status": "ok",
+  "service": "promptclarifier",
+  "managed": false,
+  "active_requests": 0,
+  "idle_remaining_seconds": null
+}
+```
+
 `POST /api/optimize` 请求示例：
 
 ```json
@@ -153,7 +165,59 @@ http://127.0.0.1:5173
 
 因此本地联调时需要同时保持后端和前端运行。
 
-### 4. 验证命令
+### 4. 构建并加载浏览器扩展
+
+扩展提供三种后端状态，Windows 本地增强模式是可选能力，不是唯一运行方式：
+
+1. 本地后端已经运行：扩展直接调用，不触发本地启动器；
+2. 已安装 Windows 本地增强模式但后端未运行：点击“优化提示词”后自动后台启动无热重载的单进程后端，健康检查通过后继续本次优化；
+3. 未安装本地增强模式：扩展提示运行一次安装程序，用户仍可手动启动本地后端或配置 HTTPS 后端。
+
+推荐首次构建并加载扩展后，双击一次：
+
+```text
+安装Windows本地增强模式.bat
+```
+
+安装脚本在当前用户范围注册 Native Messaging Host，不需要管理员权限。安装后在 `chrome://extensions` 中重新加载一次扩展；此后本地后端未运行时会由扩展自动启动。自动启动的后端连续空闲 20 分钟后会退出；正在执行的优化请求不会被空闲计时或手动停止中断。设置页提供“停止本地后端”，活动请求存在时会拒绝停止；空闲时只停止扩展记录并校验过的受管进程，不会停止用户手动启动的后端。项目目录移动后需要重新运行安装脚本。可通过 `卸载Windows本地增强模式.bat` 移除该能力。
+
+如果不安装本地增强模式，仍可手动双击：
+
+```text
+启动扩展后端.bat
+```
+
+该脚本只启动 FastAPI 后端，不启动 Web 前端。缺少 `backend/.venv` 时会自动创建虚拟环境，缺少后端依赖时会自动安装。使用扩展期间请保持新打开的后端终端窗口运行。
+
+首次安装或代码更新后，在新终端构建扩展：
+
+```powershell
+cd extension
+npm install
+npm run build
+```
+
+然后在 Chrome 中打开 `chrome://extensions`：
+
+1. 开启“开发者模式”；
+2. 点击“加载已解压的扩展程序”；
+3. 选择项目中的 `extension/dist`；
+4. 打开 `https://chatgpt.com/`，在提示词输入框旁使用“优化提示词”。
+
+扩展默认连接 `http://127.0.0.1:8000`。自动启动、空闲退出和手动停止只适用于扩展启动的默认本地实例；如需连接远程服务，可在扩展详情中打开设置页，配置并授权 HTTPS 后端地址。扩展不保存提示词、聊天内容或模型 API Key。由于增加了可选的 Windows 本地增强能力，Manifest 会声明 `nativeMessaging` 权限，但内容脚本不能直接执行本地命令。
+
+优化成功后，结果浮层会显示从点击“优化提示词”到收到有效结果的总体耗时。该时间包含输入读取、Native Host 自动启动、健康检查轮询、后端优化和扩展消息返回，不由后端持久化。
+
+开发用 UI 状态预览：
+
+```powershell
+cd extension
+npm run dev
+```
+
+打开 `http://127.0.0.1:5173/preview.html` 可检查等待、优化中、结果和已替换四种状态。
+
+### 5. 验证命令
 
 后端单元测试：
 
@@ -169,6 +233,20 @@ cd frontend
 npm run build
 ```
 
+扩展测试和构建检查：
+
+```bash
+cd extension
+npm test
+npm run build
+```
+
+Windows Native Host 源码和安装脚本检查：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\native-host\verify.ps1
+```
+
 ## 核心功能
 
 | 功能 | 说明 |
@@ -180,10 +258,11 @@ npm run build
 | 需求澄清 | 输出已明确的信息和仍需补充的信息 |
 | 模式切换 | 前端将选择的 `mode` 传给后端，后端按优化方式加载对应提示词模板 |
 | 一键复制 | 支持复制完整结果或仅复制优化后提示词 |
+| ChatGPT 浏览器扩展 | 读取当前输入框，快速优化并支持替换、复制、关闭和撤销 |
 
 ## 优化方式
 
-当前版本由用户在前端选择优化方式。除 `auto` 外，后端不会根据原始输入重新选择或追加其他提示词模板；`auto` 会先根据原始输入转换为具体的 `basic`、`professional` 或 `planning`，再按该 mode 加载模板。工程任务、文档任务等 `task_type` 仍可用于响应展示或可选模型路由，但不参与模板拼接。
+Web 前端由用户选择优化方式，浏览器扩展首期固定使用 `basic`。手动 mode 锁定优化深度，但后端仍会识别 `task_type`；Requirement Parser 完成后，PromptStrategyRouter 会选择工程分析、工程实现、文档或通用结构化 task adapter 及输出形态。`auto` 还可根据输入转换为具体的 `basic`、`professional` 或 `planning`。
 
 | 前端选项 | `mode` | 说明 | 后端模板 |
 |---|---|---|---|
@@ -194,7 +273,7 @@ npm run build
 
 兼容旧 mode：`concise` 会映射到 `basic`，`structured`、`codex`、`document` 会映射到 `professional`。如果指定模板不存在，后端会回退到 `prompts/modes/basic/system.md`，并在服务器日志中输出 warning 和 error，便于开发调试时快速定位模板缺失。
 
-真实大模型调用会通过 `build_messages(raw_prompt, mode, task_type)` 按分层 section 构建 OpenAI-compatible `messages`：`system` 由通用 `system_prompt.md` 和当前 mode 的 `system.md` 组成，`user` 包含 `prompts/user/runtime_instructions.md` 中的少量运行时限制、原始输入和运行时上下文 JSON。旧的工程、文档等增强模板已移入 `prompts/legacy/`，本轮不参与主流程拼接。
+真实大模型调用会通过分层 section 构建 OpenAI-compatible `messages`：`system` 由通用 `system_prompt.md`、当前 mode 的 `system.md` 和路由选中的 task adapter 组成；`user` 包含 `prompts/user/runtime_instructions.md`、结构化需求上下文、原始输入和运行时上下文 JSON。
 
 `optimized_prompt` 是正式可复制使用的优化后提示词，不应包含“请先提供”“需要补充”等面向当前用户的追问；缺失材料、待确认事项和补充输入统一放入 `clarification.missing` 并在页面的“需求澄清”区域展示。
 
@@ -226,6 +305,7 @@ npm run build
 | 模块 | 技术 |
 |---|---|
 | 前端 | React + Vite |
+| 浏览器扩展 | Chrome Manifest V3 + React + Vite + Shadow DOM |
 | 后端 | FastAPI |
 | 工作流编排 | LangGraph |
 | 调试追踪 | LangSmith 摘要 trace，可通过 `.env` 开启 |
@@ -254,13 +334,19 @@ prompt-clarifier/
 │   │   └── styles/
 │   ├── package.json
 │   └── vite.config.js
+├── extension/
+│   ├── public/manifest.json
+│   ├── src/background/
+│   ├── src/content/
+│   ├── src/options/
+│   └── package.json
 ├── docs/
 └── README.md
 ```
 
 ## 当前开发目标
 
-当前阶段优先实现最小可用版本：
+当前 Web 和浏览器扩展分别提供以下主链路：
 
 ```text
 输入原始需求
@@ -268,9 +354,14 @@ prompt-clarifier/
 → 输出优化后提示词
 → 输出需求澄清
 → 支持一键复制
+
+ChatGPT 当前输入框
+→ basic 快速优化
+→ 展示提示词和需求澄清
+→ 替换、复制、关闭或撤销
 ```
 
-第一版暂不实现用户登录、历史记录、浏览器插件、多模型对比等复杂功能。
+浏览器扩展首期暂不支持其他 AI 站点、自动发送、模式菜单、账户同步或 Chrome Web Store 发布。
 
 ## 适用场景
 
@@ -298,7 +389,7 @@ PromptClarifier 当前优先降低用户选择成本：前端只展示优化方�
 1. 增加历史记录与收藏功能；
 2. 增加文档任务、Codex 任务、PPT 任务、论文任务等专用模板；
 3. 支持多模型切换；
-4. 开发浏览器插件，直接优化网页输入框内容；
+4. 扩展 Claude、Gemini 等站点适配，并评估 Chrome Web Store 发布；
 5. 扩展为 CLI 工具或 Codex / Claude Code 辅助工具。
 
 ## 文档说明
@@ -308,6 +399,7 @@ PromptClarifier 当前优先降低用户选择成本：前端只展示优化方�
 ```text
 项目开发文档.md
 docs/项目开发文档.md
+docs/浏览器扩展开发计划.md
 ```
 
 README 仅用于快速了解项目定位、启动方式、核心功能和运行状态。
