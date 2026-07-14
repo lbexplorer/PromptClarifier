@@ -1,0 +1,65 @@
+name: Build browser extension release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  package-extension:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Install extension dependencies
+        working-directory: extension
+        run: npm ci
+
+      - name: Run extension tests
+        working-directory: extension
+        run: npm test
+
+      - name: Build and verify extension
+        working-directory: extension
+        run: npm run build
+
+      - name: Create release packages
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File extension/scripts/package-extension.ps1
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PromptClarifier-extension-${{ github.ref_name }}
+          path: artifacts/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $title = "PromptClarifier $tag"
+          $assets = Get-ChildItem -LiteralPath artifacts -Filter *.zip | ForEach-Object { $_.FullName }
+          $null = gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $assets --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $tag $assets --generate-notes --title $title --repo $env:GITHUB_REPOSITORY
+          }

@@ -6,6 +6,7 @@ frontend/node_modules/
 frontend/dist/
 extension/node_modules/
 extension/dist/
+artifacts/
 native-host/*.exe
 native-host/*.pdb
 __pycache__/
