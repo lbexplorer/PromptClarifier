@@ -165,7 +165,63 @@ http://127.0.0.1:5173
 
 因此本地联调时需要同时保持后端和前端运行。
 
-### 4. 构建并加载浏览器扩展
+### 4. 安装并加载浏览器扩展
+
+#### 4.1 从 GitHub Release 安装（普通用户推荐）
+
+Windows 用户可打开 [GitHub Releases](https://github.com/lbexplorer/PromptClarifier/releases)，下载最新版：
+
+```text
+PromptClarifier-windows-vX.Y.Z.zip
+```
+
+该完整包已经包含构建好的 Chrome 扩展、FastAPI 后端、Native Host 和一键启动脚本，不要求用户安装 Node.js。解压后：
+
+1. 打开 `chrome://extensions`，开启“开发者模式”；
+2. 点击“加载已解压的扩展程序”；
+3. 选择完整包中的 `PromptClarifier-vX.Y.Z/extension/dist`；
+4. 根据需要复制 `.env.example` 为 `.env` 并配置模型；未配置时可使用 Mock 链路验证安装；
+5. 双击 `安装Windows本地增强模式.bat`，然后在 Chrome 中重新加载一次扩展；
+6. 打开 `https://chatgpt.com/`，点击输入框上方的“优化提示词”。
+
+Release 同时提供轻量包：
+
+```text
+PromptClarifier-extension-vX.Y.Z.zip
+```
+
+轻量包只包含扩展本身，解压后直接选择该目录加载。它适用于已经单独运行本地后端，或准备在扩展设置页配置 HTTPS 后端的用户；没有可用后端时，扩展无法完成优化。
+
+#### 4.2 从源码一键构建
+
+从 GitHub 下载或克隆源码后，Windows 用户可直接双击：
+
+```text
+构建浏览器扩展.bat
+```
+
+脚本会在需要时安装扩展依赖，执行测试过的生产构建和 Manifest 权限检查，并生成：
+
+```text
+extension/dist
+artifacts/PromptClarifier-extension-vX.Y.Z.zip
+artifacts/PromptClarifier-windows-vX.Y.Z.zip
+```
+
+源码构建需要 Node.js 18+；`extension/dist` 和 `artifacts` 都是可重复生成的本地产物，因此不会提交到 Git。
+
+也可以手动执行：
+
+```powershell
+cd extension
+npm ci
+npm run build
+powershell -ExecutionPolicy Bypass -File scripts/package-extension.ps1
+```
+
+然后在 Chrome 中加载项目中的 `extension/dist`。
+
+#### 4.3 后端与 Windows 本地增强模式
 
 扩展提供三种后端状态，Windows 本地增强模式是可选能力，不是唯一运行方式：
 
@@ -188,21 +244,6 @@ http://127.0.0.1:5173
 ```
 
 该脚本只启动 FastAPI 后端，不启动 Web 前端。缺少 `backend/.venv` 时会自动创建虚拟环境，缺少后端依赖时会自动安装。使用扩展期间请保持新打开的后端终端窗口运行。
-
-首次安装或代码更新后，在新终端构建扩展：
-
-```powershell
-cd extension
-npm install
-npm run build
-```
-
-然后在 Chrome 中打开 `chrome://extensions`：
-
-1. 开启“开发者模式”；
-2. 点击“加载已解压的扩展程序”；
-3. 选择项目中的 `extension/dist`；
-4. 打开 `https://chatgpt.com/`，在提示词输入框旁使用“优化提示词”。
 
 扩展默认连接 `http://127.0.0.1:8000`。自动启动、空闲退出和手动停止只适用于扩展启动的默认本地实例；如需连接远程服务，可在扩展详情中打开设置页，配置并授权 HTTPS 后端地址。扩展不保存提示词、聊天内容或模型 API Key。由于增加了可选的 Windows 本地增强能力，Manifest 会声明 `nativeMessaging` 权限，但内容脚本不能直接执行本地命令。
 
