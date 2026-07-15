@@ -57,7 +57,10 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $title = "PromptClarifier $tag"
           $assets = Get-ChildItem -LiteralPath artifacts -Filter *.zip | ForEach-Object { $_.FullName }
-          $null = gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          # Windows PowerShell 5.1 turns the expected "release not found" stderr
+          # into a terminating NativeCommandError. Probe through cmd so the exit
+          # code can select create or upload without aborting the workflow.
+          cmd /c "gh release view $tag --repo $env:GITHUB_REPOSITORY >nul 2>nul"
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $assets --clobber --repo $env:GITHUB_REPOSITORY
           } else {
