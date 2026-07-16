@@ -39,6 +39,7 @@
 - 如果暂无测试命令，应通过最小可复现方式验证核心行为。
 - 新增核心逻辑时，优先补充小而明确的单元测试。
 - 开发或调整前端 Web UI 时，优先使用 Codex in-app browser 的当前页面截图能力进行自检，而不是外部 Playwright/系统浏览器截图。推荐流程：获取当前 in-app browser tab，调用 `tab.screenshot({ fullPage: false })`，必要时通过 `nodeRepl.emitImage` 展示截图；若需保存截图，优先保存到系统临时目录，例如 `C:\Users\ASUS\AppData\Local\Temp\promptclarifier-iab-screenshot.png`。外部浏览器截图只有在 in-app browser 不可用时才作为备用方案。
+- 截图或录屏提交到 Git 前必须检查隐私信息，移除账户昵称、头像、聊天记录、项目名称、邮件地址、浏览器会话 URL、访问令牌及本地路径；产品演示优先使用专门准备的匿名测试内容。
 
 ## 文档维护
 
